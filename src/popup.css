@@ -82,7 +82,11 @@ summary { cursor: pointer; width: fit-content; padding: 3px 0; }
 .player > .badge.review { color: var(--warn); border-color: rgba(255,191,110,.35); background: rgba(255,191,110,.08); }
 .player > .badge.error { color: var(--error); border-color: rgba(255,162,177,.35); background: rgba(255,162,177,.08); }
 .player > .badge.pending { border-style: dashed; }
-.player > .meta { grid-column: 3 / 5; grid-row: 3; }
+.player > .meta { grid-column: 1 / -1; grid-row: 3; }
+.more[open], .edit { width: 100%; }
+.edit[open] .manual-form { width: 100%; }
+.manual-form input { width: 100%; min-height: 32px; }
+.manual-form label { width: 100%; }
 .player + .player { border-top: 1px solid var(--line); }
 .row { gap: 7px; }
 .avatar { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; object-fit: cover; color: var(--soft); background: var(--raised); }

@@ -78,12 +78,24 @@ summary { cursor: pointer; width: fit-content; padding: 3px 0; }
 .star, .help { padding: 0; min-width: 28px; min-height: 28px; background: transparent; color: var(--soft); }
 .star { font-size: 17px; border-color: transparent; }
 .hint, .badge.review { color: var(--warn); }
-.twitch { display: inline-flex; min-width: 0; max-width: 42%; align-items: center; gap: 4px; color: var(--accent); }
-.twitch .live { font-size: 9px; font-weight: 700; color: var(--error); }
-.followers, .badge { font-size: 11px; }
-.badge { color: var(--soft); }
-.missing { text-decoration: line-through; }
-.issue, .error, .danger, .missing { color: var(--error); }
+.channel { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; max-width: 50%; }
+.twitch { display: inline-flex; max-width: 100%; align-items: center; padding: 2px 9px; border-radius: 999px;
+  color: var(--accent); background: rgba(188,150,255,.12); border: 1px solid rgba(188,150,255,.28); font-weight: 600; transition: background .15s, border-color .15s; }
+.twitch:hover { text-decoration: none; background: rgba(188,150,255,.22); border-color: rgba(188,150,255,.5); }
+.twitch.is-live { color: #ffd2da; background: rgba(255,77,106,.14); border-color: rgba(255,77,106,.45); }
+.twitch.missing { color: var(--muted); background: transparent; border: 1px dashed var(--line); font-weight: 400; }
+.stats { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; line-height: 1; }
+.stats .icon { width: 11px; height: 11px; fill: currentColor; flex: none; }
+.followers { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.live-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 5px; border-radius: 4px;
+  background: #e91e4d; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.live-badge .icon { margin-left: 2px; opacity: .9; }
+.live-badge .dot { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .live-badge .dot { animation: none; } }
+.gone { color: var(--muted); font-style: italic; }
+.badge { font-size: 11px; color: var(--soft); }
+.issue, .error, .danger { color: var(--error); }
 .hint, .issue, .evidence, .muted, .ids { overflow-wrap: anywhere; font-size: 12px; margin: 5px 0; }
 .confirmed, .connection .ok { color: var(--ok); }
 .meta { margin: 1px 0 0 29px; }

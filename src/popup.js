@@ -88,26 +88,49 @@ function evidenceLabel(e) {
   const detail = e.strength === 'manual' ? e.detail : diagnostic(e.detail);
   return [diagnostic(e.source), detail].filter(Boolean).join(' · ');
 }
+const ICONS = {
+  person: 'M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 1.5c-2.7 0-5 1.4-5 3.2V14h10v-1.3c0-1.8-2.3-3.2-5-3.2Z',
+  eye: 'M8 3.5C4.6 3.5 2 6.3 1.2 8c.8 1.7 3.4 4.5 6.8 4.5s6-2.8 6.8-4.5C14 6.3 11.4 3.5 8 3.5Zm0 7.2A2.7 2.7 0 1 1 8 5.3a2.7 2.7 0 0 1 0 5.4Z'
+};
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns,'svg'), path = document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox','0 0 16 16'); svg.setAttribute('aria-hidden','true'); svg.classList.add('icon');
+  path.setAttribute('d', ICONS[name]); svg.append(path); return svg;
+}
+function compact(value) { return new Intl.NumberFormat(language, { notation:'compact', maximumFractionDigits:1 }).format(value); }
 function channelChip(login, row) {
   const info = state.channels?.[login];
+  const wrap = element('div','channel');
   const chip = link('', twitchUrl(login));
   chip.className = 'twitch';
-  if (info?.live) chip.append(element('span','live','LIVE'));
   chip.append(element('span','login','@' + login));
+  wrap.append(chip);
   const parts = (row.evidence || []).filter(e => e.login === login).map(evidenceLabel);
   if (info?.exists) {
+    const stats = element('span','stats');
+    if (info.live) {
+      chip.classList.add('is-live');
+      const live = element('span','live-badge'); live.append(element('span','dot'), document.createTextNode('LIVE'));
+      if (info.viewers != null) { live.append(icon('eye'), document.createTextNode(compact(info.viewers))); }
+      stats.append(live);
+      parts.push(t('Live'), info.game);
+    }
     if (info.followers != null) {
-      const number = new Intl.NumberFormat(language, { notation:'compact' }).format(info.followers);
-      chip.append(element('span','followers',number));
+      const followers = element('span','followers'); followers.append(icon('person'), document.createTextNode(compact(info.followers)));
+      stats.append(followers);
       parts.push(t('Followers: {0}', info.followers.toLocaleString(language)));
     }
-    if (info.live) parts.push(t('Live'), info.game);
     if (info.viewers != null) parts.push(t('Viewers: {0}', info.viewers.toLocaleString(language)));
     parts.push(info.displayName, info.type);
+    if (stats.childElementCount) wrap.append(stats);
   }
-  if (info?.exists === false) { chip.classList.add('missing'); parts.push(t('Channel unavailable on Twitch. Excluded from copy.')); }
+  if (info?.exists === false) {
+    chip.classList.add('missing');
+    const stats = element('span','stats'); stats.append(element('span','gone',t('No channel'))); wrap.append(stats);
+    parts.push(t('Channel unavailable on Twitch. Excluded from copy.'));
+  }
   chip.title = parts.filter(Boolean).join('\n') || t('Open channel');
-  return chip;
+  return wrap;
 }
 
 function playerCard(row) {
@@ -127,7 +150,7 @@ function playerCard(row) {
   top.append(copyLabel, avatar(row), nick);
   if (row.twitchLogin) {
     const channel = channelChip(row.twitchLogin,row);
-    channel.setAttribute('aria-label', t(labels[row.status]) + ' · @' + row.twitchLogin);
+    channel.querySelector('.twitch').setAttribute('aria-label', t(labels[row.status]) + ' · @' + row.twitchLogin);
     top.append(channel);
   }
   else {

@@ -1,6 +1,6 @@
 import { checkAbort, issue } from './errors.js';
 import { getFaceitProfile } from './profiles.js';
-import { uniqueEvidence } from './twitch.js';
+import { linksInText, uniqueEvidence } from './twitch.js';
 
 export function withManual(result, mapping) {
   return { ...result, status: 'confirmed', twitchLogin: mapping.twitchLogin, manual: mapping,
@@ -8,11 +8,20 @@ export function withManual(result, mapping) {
       detail: mapping.source, strength: 'manual' }], cached: false };
 }
 
+// Match-specific nicknames cannot establish account ownership and must never enter the player cache.
+function withGameNickCandidate(result) {
+  if (result.evidence.length || result.manual) return result;
+  const evidence = linksInText(result.gameNick).map(login => ({
+    login, source:'FACEIT', detail:'Ссылка в игровом нике', strength:'candidate'
+  }));
+  return evidence.length ? { ...result, status:'review', evidence } : result;
+}
+
 export async function resolvePlayer(player, { faceit, steam, cache, signal, force = false, now = () => Date.now() }) {
   checkAbort(signal);
   const manual = await cache.manual(player.faceitId);
   const cached = !force && await cache.auto(player.faceitId);
-  if (cached && !manual) return { ...cached, ...player, steamId: cached.steamId || player.steamId, cached: true };
+  if (cached && !manual) return withGameNickCandidate({ ...cached, ...player, steamId: cached.steamId || player.steamId, cached: true });
   let result = { ...player, status: 'not-found', realNick: null, faceitUrl: null,
     twitchLogin: null, evidence: [], issues: [], hints: [], notes: [], checkedAt: new Date(now()).toISOString(), cached: false };
   try {
@@ -29,9 +38,7 @@ export async function resolvePlayer(player, { faceit, steam, cache, signal, forc
     try { result.evidence.push(...(await steam(result.steamId, signal)).evidence); }
     catch (error) {
       checkAbort(signal);
-      // A closed Steam profile is a normal "nothing published" case, not a source failure.
-      if (['STEAM_PRIVATE', 'STEAM_IDENTITY', 'STEAM_SCHEMA'].includes(error.code)) result.notes.push('Steam-профиль закрыт или пуст');
-      else result.issues.push(issue('Steam', error));
+      result.issues.push(issue('Steam', error));
     }
   }
   if (!result.evidence.length && !result.steamId && !manual) result.notes.push('Steam не привязан');
@@ -44,5 +51,5 @@ export async function resolvePlayer(player, { faceit, steam, cache, signal, forc
   else if (result.issues.length) result.status = 'error';
   if (manual) return withManual(result, manual);
   await cache.saveAuto(result);
-  return result;
+  return withGameNickCandidate(result);
 }

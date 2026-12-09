@@ -1,5 +1,5 @@
 import { matchIdFromUrl, canonicalMatchUrl, getRoster } from './match.js';
-import { checkAbort, issue, SourceError } from './errors.js';
+import { canRetryPlayer, checkAbort, issue, SourceError } from './errors.js';
 import { resolvePlayer, withManual } from './resolve.js';
 
 export class SearchController {
@@ -69,7 +69,7 @@ export class SearchController {
   }
   // Re-check only players whose sources failed, keeping everything else.
   async retryFailed() {
-    const failed = this.state.results.map((r, i) => r.status === 'error' ? i : -1).filter(i => i >= 0);
+    const failed = this.state.results.map((r, i) => canRetryPlayer(r) ? i : -1).filter(i => i >= 0);
     if (!failed.length || !this.state.url || ['loading', 'searching'].includes(this.state.phase)) return;
     this.abort?.abort(); const serial = ++this.serial;
     const signal = (this.abort = new AbortController()).signal;

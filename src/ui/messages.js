@@ -1,5 +1,10 @@
 // English message keys are also the fallback copy.
 export const messages = {
+  "Allow Steam access": { ru: "Разрешить доступ к Steam", uk: "Дозволити доступ до Steam" },
+  "Enable Steam access in the extension permissions.": { ru: "Включите доступ к Steam в разрешениях расширения.", uk: "Увімкніть доступ до Steam у дозволах розширення." },
+  "Partially checked": { ru: "Частично проверено", uk: "Частково перевірено" },
+  "Steam unavailable": { ru: "Steam недоступен", uk: "Steam недоступний" },
+  "Private Steam profile": { ru: "Закрытый Steam", uk: "Закритий Steam" },
   "Settings": { ru: "Настройки", uk: "Налаштування" },
   "Back to match": { ru: "Назад к матчу", uk: "Назад до матчу" },
   "Language": { ru: "Язык", uk: "Мова" },

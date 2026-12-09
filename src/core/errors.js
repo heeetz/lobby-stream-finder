@@ -31,3 +31,9 @@ export function retryTime(value, now = Date.now(), fallback = 60_000) {
   const date = Number.isFinite(seconds) ? now + Math.max(0, seconds) * 1000 : Date.parse(value);
   return Number.isFinite(date) ? Math.max(now, date) : now + fallback;
 }
+
+export function canRetryPlayer(row) {
+  if (row.status === 'pending' || row.manual) return false;
+  if (!row.issues?.length) return row.status === 'error';
+  return row.issues.some(issue => issue.code !== 'STEAM_PRIVATE');
+}

@@ -1,5 +1,5 @@
 import { SourceError, httpError, retryTime, checkAbort, abortError } from '../core/errors.js';
-import { parseSteamProfile } from '../core/profiles.js';
+import { parseSteamProfile, parseSteamXml } from '../core/profiles.js';
 import { isSteamId } from '../core/match.js';
 
 const RETRYABLE = new Set(['HTTP_429', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504', 'TIMEOUT', 'NETWORK', 'TAB_UNAVAILABLE', 'BAD_JSON']);
@@ -87,31 +87,59 @@ export class Transport {
       throw new SourceError('TAB_UNAVAILABLE', 'Вкладка FACEIT закрыта или обновляется; повторите поиск');
     } finally { signal?.removeEventListener('abort', onAbort); }
   }
-  steam(steamId, signal) {
-    if (!isSteamId(steamId)) return Promise.reject(new SourceError('INPUT', 'Некорректный SteamID'));
-    return this.withRetry('Steam', signal, () => this.steamOnce(steamId, signal));
+  async steam(steamId, signal) {
+    if (!isSteamId(steamId)) throw new SourceError('INPUT', 'Некорректный SteamID');
+    const permission = { origins:['https://steamcommunity.com/*'] };
+    if (this.api.permissions && !await this.api.permissions.contains(permission)) {
+      throw new SourceError('STEAM_PERMISSION', 'Разрешите расширению доступ к steamcommunity.com');
+    }
+    let triedXml = false;
+    return this.withRetry('Steam', signal, async () => {
+      try { return await this.steamOnce(steamId, signal); }
+      catch (original) {
+        checkAbort(signal);
+        if (triedXml || !['NETWORK','TIMEOUT','STEAM_SCHEMA','STEAM_IDENTITY'].includes(original.code)) throw original;
+        triedXml = true;
+        let summary;
+        try { summary = await this.steamOnce(steamId, signal, true); }
+        catch (fallback) {
+          checkAbort(signal);
+          if (fallback.code === 'STEAM_PRIVATE' || fallback.status) throw fallback;
+          throw original;
+        }
+        if (summary.evidence.length) return summary;
+        throw new SourceError('STEAM_PARTIAL', 'В публичном описании Steam нет ссылки. Полная страница недоступна');
+      }
+    });
   }
-  async steamOnce(steamId, signal) {
+  async steamOnce(steamId, signal, xml = false) {
     checkAbort(signal);
     const ctrl = new AbortController();
     let timedOut = false;
     const timeout = setTimeout(() => { timedOut = true; ctrl.abort(); }, this.timeoutMs);
     const onAbort = () => ctrl.abort(); signal?.addEventListener('abort', onAbort, {once:true});
     try {
-      const response = await this.fetcher(`https://steamcommunity.com/profiles/${steamId}/`, {
+      const url = `https://steamcommunity.com/profiles/${steamId}/${xml ? '?xml=1' : ''}`;
+      const response = await this.fetcher(url, {
         credentials:'omit', signal:ctrl.signal, cache:'no-store', redirect:'follow'
       });
       checkAbort(signal);
       if (!response.ok) throw this.error('Steam', {status:response.status,retryAfter:response.headers.get('Retry-After')});
       const final = new URL(response.url || `https://steamcommunity.com/profiles/${steamId}/`);
       if (final.origin !== 'https://steamcommunity.com') throw new SourceError('STEAM_REDIRECT', 'Steam перенаправил запрос на другой сайт');
-      return parseSteamProfile(await response.text(), steamId);
+      const body = await response.text();
+      checkAbort(signal);
+      try { return xml ? parseSteamXml(body, steamId) : parseSteamProfile(body, steamId); }
+      catch (error) {
+        if (error instanceof SourceError) throw error;
+        throw new SourceError('STEAM_SCHEMA', 'Steam вернул неизвестный формат профиля');
+      }
     } catch (error) {
       checkAbort(signal);
       if (error instanceof SourceError) throw error;
       if (timedOut) throw new SourceError('TIMEOUT', 'Steam не ответил за 12 секунд');
       if (ctrl.signal.aborted) throw abortError();
-      throw new SourceError('NETWORK', 'Не удалось получить публичный Steam-профиль');
+      throw new SourceError('NETWORK', 'Ошибка сети при загрузке Steam. Повторите запрос или откройте профиль');
     } finally { clearTimeout(timeout); signal?.removeEventListener('abort', onAbort); }
   }
 }

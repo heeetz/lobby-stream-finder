@@ -20,6 +20,8 @@ export class Cache {
   async auto(id) {
     const key = `auto:${id}`;
     const value = (await this.storage.get(key))[key];
+    // Older negative entries combined private, missing-owner and layout errors.
+    if (value?.result?.notes?.includes('Steam-профиль закрыт или пуст')) return null;
     return value?.expiresAt > this.clock() && value.result?.faceitId === id ? value.result : null;
   }
   async saveAuto(result) {

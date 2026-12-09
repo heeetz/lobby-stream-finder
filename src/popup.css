@@ -57,7 +57,7 @@ a:hover, summary:hover { text-decoration: underline; }
 summary { cursor: pointer; width: fit-content; padding: 3px 0; }
 .url-row input { flex: 1; }
 .actions { margin-top: 8px; flex-wrap: wrap; }
-.switch { margin-left: auto; display: flex; align-items: center; gap: 5px; }
+.switch { margin-right: auto; display: flex; align-items: center; gap: 5px; }
 .notice, #copy-fallback { margin: 10px 0 0; overflow-wrap: anywhere; }
 #empty { padding: 32px 8px; color: var(--soft); }
 #empty details { margin-top: 8px; font-size: 12px; }

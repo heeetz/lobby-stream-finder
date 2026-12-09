@@ -1,6 +1,9 @@
+import { Transport } from '../src/platform/transport.js';
+import { canRetryPlayer, SourceError } from '../src/core/errors.js';
+import { copyText } from '../src/core/twitch.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSteamProfile } from '../src/core/profiles.js';
+import { parseSteamProfile, parseSteamXml } from '../src/core/profiles.js';
 import { resolvePlayer } from '../src/core/resolve.js';
 import { SearchController } from '../src/core/search.js';
 import { Cache } from '../src/core/cache.js';
@@ -70,4 +73,70 @@ test('Twitch API: существование, фолловеры, эфир; бе
   assert.equal(out.get('missing_one').exists, false);
   calls.length = 0; await api.lookup(['alive']); assert.equal(calls.length, 0, 'memoized');
   assert.equal(await new TwitchApi({ fetcher, getAuth: async () => null }).lookup(['alive']), null);
+});
+
+const xmlProfile = (summary, privacy = 'public', id = steamA) =>
+  `<?xml version="1.0"?><profile><steamID64>${id}</steamID64><steamID><![CDATA[<summary>twitch.tv/spoof</summary>]]></steamID><privacyState>${privacy}</privacyState><summary><![CDATA[${summary}]]></summary><groups><group><summary>twitch.tv/other</summary></group></groups></profile>`;
+const noRetries = { retries:0 };
+function htmlThenXml(xml) {
+  const calls = [];
+  const transport = new Transport({}, async (url, options) => {
+    calls.push(url);
+    assert.equal(options.credentials, 'omit');
+    if (!url.endsWith('?xml=1')) throw new TypeError('Fetch failed');
+    return new Response(xml);
+  }, Date.now, 1000, noRetries);
+  return {transport, calls};
+}
+
+test('Steam XML verifies owner and uses only the public bio', () => {
+  const bio='<a href="https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Ftwitch.tv%2Ftest_owner">stream</a>';
+  assert.deepEqual(parseSteamXml(xmlProfile(bio),steamA).evidence.map(e=>e.login), ['test_owner']);
+  assert.deepEqual(parseSteamXml(xmlProfile('plain bio'),steamA).evidence, []);
+  assert.throws(()=>parseSteamXml(xmlProfile(bio,'public','76561198000000009'),steamA),{code:'STEAM_IDENTITY'});
+  assert.throws(()=>parseSteamXml(xmlProfile(bio,'private'),steamA),{code:'STEAM_PRIVATE'});
+  assert.throws(()=>parseSteamXml('<html>challenge</html>',steamA),{code:'STEAM_SCHEMA'});
+  assert.throws(()=>parseSteamProfile(page('')+'<div class="profile_private_info"></div>','76561198000000009'),{code:'STEAM_IDENTITY'});
+});
+
+test('Steam fallback after network failure distinguishes linked, partial and private responses', async () => {
+  const {transport,calls}=htmlThenXml(xmlProfile('twitch.tv/example_stream'));
+  assert.deepEqual((await transport.steam(steamA)).evidence.map(e=>e.login),['example_stream']);
+  assert.equal(calls.length,2);
+  await assert.rejects(htmlThenXml(xmlProfile('no published link')).transport.steam(steamA),{code:'STEAM_PARTIAL'});
+  await assert.rejects(htmlThenXml(xmlProfile('','private')).transport.steam(steamA),{code:'STEAM_PRIVATE'});
+});
+
+test('No Steam call without permission and no XML retry after a denial or rate limit', async () => {
+  let calls=0;
+  const blocked=new Transport({permissions:{contains:async()=>false}},async()=>{calls++;});
+  await assert.rejects(blocked.steam(steamA),{code:'STEAM_PERMISSION'});
+  assert.equal(calls,0);
+  for(const status of [401,403,429]) {
+    calls=0;
+    const limited=new Transport({},async()=>{calls++;return new Response('',{status});},Date.now,1000,noRetries);
+    await assert.rejects(limited.steam(steamA),{status});
+    assert.equal(calls,1);
+  }
+});
+
+test('In-game URL stays an unconfirmed match-local candidate on cached and failed lookups', async () => {
+  const storage=memoryStorage(), cache=new Cache(storage);
+  const player={faceitId:idA,steamId:steamA,lobbyNick:'Alias',gameNick:'twitch.tv/example_user'};
+  const options={cache,faceit:async()=>profile(idA),steam:async()=>({evidence:[]})};
+  const check=async(opts, gameNick=player.gameNick)=>resolvePlayer({...player,gameNick},opts);
+  let row=await check(options);
+  assert.equal(row.status,'review'); assert.equal(row.evidence[0].strength,'candidate');
+  assert.equal(row.twitchLogin,null); assert.equal(copyText([row]),'');
+  row=await check(options,'other_name'); assert.equal(row.status,'not-found');assert.equal(row.cached,true);
+  row=await check({...options,force:true,steam:async()=>{throw new SourceError('NETWORK','offline');}});
+  assert.equal(row.status,'review'); assert.equal(row.issues[0].code,'NETWORK'); assert.equal(canRetryPlayer(row),true);
+  row=await check({...options,force:true,faceit:async()=>profile(idA,'official_account')});
+  assert.equal(row.twitchLogin,'official_account'); assert.equal(row.evidence.length,1);
+});
+
+test('Ignore cached absence with a legacy ambiguous Steam privacy note', async () => {
+  const storage=memoryStorage(), cache=new Cache(storage);
+  await storage.set({['auto:'+idA]:{expiresAt:Date.now()+100000,result:{faceitId:idA,status:'not-found',notes:['Steam-профиль закрыт или пуст']}}});
+  assert.equal(await cache.auto(idA),null);
 });

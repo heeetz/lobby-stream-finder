@@ -19,12 +19,13 @@
         <button id="current-tab" class="icon" type="button" data-label="Use current tab">↻</button>
       </div>
       <div class="actions">
-        <button class="primary" id="start" data-t="Find Twitch"></button>
-        <button id="cancel" type="button" hidden data-t="Stop"></button>
         <label class="switch" data-title="Fetch fresh profiles"><input id="force" type="checkbox"><span data-t="Skip cache"></span></label>
+        <button id="cancel" type="button" hidden data-t="Stop"></button>
+        <button class="primary" id="start" data-t="Find Twitch"></button>
       </div>
     </form>
     <p id="notice" class="notice" role="status"></p>
+    <button type="button" id="allow-steam" data-t="Allow Steam access" hidden></button>
     <textarea id="copy-fallback" readonly data-label="Logins to copy" hidden></textarea>
     <div id="results"></div>
     <section id="empty">

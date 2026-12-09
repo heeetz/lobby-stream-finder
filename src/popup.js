@@ -1,3 +1,4 @@
+import { canRetryPlayer } from './core/errors.js';
 import { ext } from './platform/api.js';
 import { matchIdFromUrl } from './core/match.js';
 import { twitchUrl, safeSourceUrl, copyText, safeAvatar } from './core/twitch.js';
@@ -129,7 +130,12 @@ function playerCard(row) {
     channel.setAttribute('aria-label', t(labels[row.status]) + ' · @' + row.twitchLogin);
     top.append(channel);
   }
-  else top.append(element('span',`badge ${row.status}`,t(labels[row.status] || row.status)));
+  else {
+    const steamOnly = row.status === 'error' && row.issues?.length === 1 && row.issues[0].source === 'Steam';
+    const steamLabels = {STEAM_PRIVATE:'Private Steam profile', STEAM_PARTIAL:'Partially checked'};
+    const label = steamOnly ? steamLabels[row.issues[0].code] || 'Steam unavailable' : labels[row.status];
+    top.append(element('span',`badge ${steamOnly ? 'review' : row.status}`,t(label || row.status)));
+  }
   const star = element('button',`star${isStreamer ? ' on' : ''}`, isStreamer ? '★' : '☆'); star.type='button';
   star.title = isStreamer ? t('Selected streamer') : t('Select streamer');
   star.setAttribute('aria-label', star.title);
@@ -234,7 +240,7 @@ function render(next) {
   state=next;
   if(shownMatch!==state.matchId) { drafts.clear(); shownMatch=state.matchId; }
   const text=currentCopy();
-  const confirmed=state.results.filter(r=>r.status==='confirmed').length, failed=state.results.filter(r=>r.status==='error').length;
+  const confirmed=state.results.filter(r=>r.status==='confirmed').length, failed=state.results.filter(canRetryPlayer).length;
   const copyCount=(text.match(/@/g)||[]).length;
   renderTools(text);
   $('#found-count').textContent=t('Found: {0}/{1}',confirmed,state.results.length);
@@ -253,6 +259,7 @@ function render(next) {
   const busy=['loading','searching'].includes(state.phase);
   $('#cancel').hidden=!busy; $('#start').disabled=busy;
   $('#retry').hidden=busy || !failed || state.phase==='stale'; $('#retry').textContent=t('Retry errors ({0})',failed);
+  $('#allow-steam').hidden=!state.results.some(row=>row.issues?.some(issue=>issue.code==='STEAM_PERMISSION'));
   $('#copy').disabled=!text || !actionable();
   $('#copy').textContent=copyCount ? t('Copy {0}',copyCount) : t('Copy');
   $('#empty').hidden=state.results.length>0 || state.phase==='loading';
@@ -291,6 +298,13 @@ $('#search-form').addEventListener('submit',event=>{
   command({type:'START',request:{url,tabId:inputFromTab?activeTabId:undefined,followTab:inputFromTab,force:$('#force').checked}});
 });
 $('#cancel').addEventListener('click',()=>command({type:'CANCEL'}));
+$('#allow-steam').addEventListener('click', async () => {
+  try {
+    if (await ext.permissions.request({origins:['https://steamcommunity.com/*']})) {
+      if (!['loading','searching','stale'].includes(state.phase)) await command({type:'RETRY_FAILED'});
+    } else $('#notice').textContent=t('Enable Steam access in the extension permissions.');
+  } catch { $('#notice').textContent=t('Enable Steam access in the extension permissions.'); }
+});
 $('#retry').addEventListener('click',()=>command({type:'RETRY_FAILED'}));
 $('#copy').addEventListener('click',async()=>{
   if(!actionable()) return;

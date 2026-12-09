@@ -146,6 +146,20 @@ await test('Popup: candidates, unavailable source and no-result have distinct di
   assert(w.document.querySelector('#results').textContent.includes('Нет Twitch'),'Missing no-result display');
   portListener({type:'STATE',state:structuredClone(engine.state)});
 });
+await test('Search controls follow visual and keyboard order in all three languages', async()=>{
+  const d=w.document, next={...structuredClone(engine.state),phase:'searching'};
+  portListener({type:'STATE',state:next});
+  const controls=[...d.querySelectorAll('.actions input,.actions button')];
+  assert(controls.map(n=>n.id).join(',')==='force,cancel,start','Wrong keyboard order');
+  for(const locale of ['en','uk','ru']){
+    const picker=d.querySelector('#language');picker.value=locale;picker.dispatchEvent(new w.Event('change'));await tick();
+    const [cache,stop,find]=controls.map(node=>node.getBoundingClientRect());
+    assert(cache.right<stop.left && stop.right<=find.left && find.right>stop.right,'Wrong action positions '+locale);
+    assert(Math.abs(stop.top-find.top)<2,'Unexpected button wrap '+locale);
+  }
+  portListener({type:'STATE',state:structuredClone(engine.state)});
+  assert(d.querySelector('#cancel').hidden,'Stop must hide on completion');
+});
 await test('Popup: clipboard failure offers selected text for manual copy',async()=>{
   w.navigator.clipboard.writeText=async()=>{throw Error('Clipboard unavailable');};w.document.querySelector('#copy').click();await tick();
   const box=w.document.querySelector('#copy-fallback');assert(!box.hidden && box.value==='@fixture_channel','Missing fallback');

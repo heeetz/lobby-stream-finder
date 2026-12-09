@@ -30,7 +30,7 @@ export async function getFaceitProfile(faceit, player, signal) {
 const ENTITIES = { amp:'&', lt:'<', gt:'>', quot:'"', apos:"'", '#39':"'", '#47':'/', nbsp:' ' };
 function decode(text) {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, name) => {
-    if (name[0] === '#') { const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10); return Number.isFinite(code) ? String.fromCodePoint(code) : all; }
+    if (name[0] === '#') { const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10); return Number.isInteger(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all; }
     return ENTITIES[name.toLowerCase()] ?? all;
   });
 }
@@ -48,8 +48,8 @@ export function parseSteamProfile(html, steamId) {
   if (typeof html !== 'string') throw new SourceError('STEAM_SCHEMA', 'Steam вернул пустой ответ');
   const id = html.match(/g_rgProfileData\s*=\s*\{[\s\S]{0,4000}?["']steamid["']\s*:\s*["'](\d{17})["']/)?.[1];
   if (id !== steamId) {
-    if (/class="[^"]*profile_private_info/.test(html)) throw new SourceError('STEAM_PRIVATE', 'Steam-профиль закрыт: наличие Twitch проверить нельзя');
-    throw new SourceError('STEAM_IDENTITY', 'Steam не вернул подтверждённый профиль владельца: закрытый профиль, блокировка или другая страница');
+    if (!id && /class="[^"]*profile_private_info/.test(html)) throw new SourceError('STEAM_PRIVATE', 'Steam-профиль закрыт: наличие Twitch проверить нельзя');
+    throw new SourceError('STEAM_IDENTITY', 'Steam не подтвердил SteamID владельца страницы');
   }
   const url = `https://steamcommunity.com/profiles/${steamId}/`;
   let page = html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ');
@@ -71,4 +71,48 @@ export function parseSteamProfile(html, steamId) {
   if (!evidence.length && /class="[^"]*profile_private_info/.test(html)) throw new SourceError('STEAM_PRIVATE', 'Steam-профиль закрыт: наличие Twitch проверить нельзя');
   if (!evidence.length && !hasBlocks && !summary) throw new SourceError('STEAM_SCHEMA', 'Steam вернул профиль без ожидаемых публичных блоков; наличие Twitch проверить нельзя');
   return { evidence: uniqueEvidence(evidence) };
+}
+
+// The XML response exposes a public description, but does not include profile showcases.
+// Read direct leaf fields only. Markup inside another field's CDATA is user-authored text.
+export function parseSteamXml(xml, steamId) {
+  const malformed = () => new SourceError('STEAM_SCHEMA', 'Steam вернул неизвестный формат профиля');
+  if (typeof xml !== 'string' || !/^\s*(?:<\?xml[^?]*\?>\s*)?<profile>/.test(xml)) throw malformed();
+  const fields = new Map(), stack = [];
+  const tokens = /<!\[CDATA\[([\s\S]*?)\]\]>|<\?[^?]*\?>|<!--(?:[\s\S]*?)-->|<(\/?)([\w:-]+)(?:\s+[^<>]*?)?(\/?)>|([^<]+)/gy;
+  let offset = 0, closed = false;
+  while (offset < xml.length) {
+    const match = tokens.exec(xml);
+    if (!match) throw malformed();
+    offset = tokens.lastIndex;
+    const [, cdata, end, name, empty, plain] = match;
+    if (name) {
+      if (end) {
+        if (stack.pop() !== name) throw malformed();
+        if (!stack.length) closed = true;
+      } else {
+        if (closed) throw malformed();
+        if (stack.length === 1 && ['steamID64','privacyState','summary'].includes(name)) {
+          if (fields.has(name)) throw malformed();
+          fields.set(name, '');
+        }
+        if (!empty) stack.push(name);
+      }
+    } else if (stack.length === 2 && fields.has(stack[1]) && (plain || cdata !== undefined)) {
+      fields.set(stack[1], fields.get(stack[1]) + (cdata ?? decode(plain)));
+    }
+  }
+  if (!closed || stack.length) throw malformed();
+  if (fields.get('steamID64')?.trim() !== steamId) throw new SourceError('STEAM_IDENTITY', 'Steam не подтвердил SteamID владельца страницы');
+  const privacy = fields.get('privacyState')?.trim().toLowerCase();
+  if (['private','friendsonly','friends only'].includes(privacy)) throw new SourceError('STEAM_PRIVATE', 'Steam-профиль закрыт: наличие Twitch проверить нельзя');
+  if (privacy !== 'public' || !fields.has('summary')) throw malformed();
+  const url = `https://steamcommunity.com/profiles/${steamId}/`;
+  const summary = fields.get('summary');
+  const values = [decode(summary.replace(/<[^>]+>/g,' '))];
+  for (const m of summary.matchAll(/<a\b[^>]*\bhref\s*=\s*(["'])(.*?)\1/gi)) values.push(unwrapLinkfilter(decode(m[2]), url));
+  const evidence = values.flatMap(value => linksInText(value).map(login => ({
+    login, source:'Steam', url, detail:'Ссылка в публичном описании Steam', strength:'explicit'
+  })));
+  return { evidence:uniqueEvidence(evidence) };
 }

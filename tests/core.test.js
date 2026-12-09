@@ -71,9 +71,9 @@ test('Ошибки 401/403/429 и сеть отличаются от отсут�
     const row=await resolvePlayer(player,deps({steam:async()=>{throw new SourceError(code,'Источник недоступен');}}));
     assert.equal(row.status,'error');assert.equal(row.issues[0].code,code);
   }
-  // Closed Steam after a successful FACEIT profile = nothing published, not an error.
+  // A private page cannot establish that the profile has no Twitch link.
   const closed=await resolvePlayer(player,deps({steam:async()=>{throw new SourceError('STEAM_PRIVATE','Закрыт');}}));
-  assert.equal(closed.status,'not-found');assert.equal(closed.issues.length,0);assert.ok(closed.notes.length);
+  assert.equal(closed.status,'error');assert.equal(closed.issues[0].code,'STEAM_PRIVATE');
 });
 test('Кэш: TTL, без замаскированного ника, ошибки не сохраняются, ручная привязка имеет приоритет',async()=>{
   let now=1000000;const storage=memoryStorage();const cache=new Cache(storage,()=>now);

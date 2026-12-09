@@ -1,5 +1,12 @@
 // The background and existing cached records share these source messages.
 export const diagnostics = {
+  "Ошибка сети при загрузке Steam. Повторите запрос или откройте профиль": { en: "Network error loading Steam. Retry or open the profile.", uk: "Помилка мережі під час завантаження Steam. Повтори запит або відкрий профіль." },
+  "В публичном описании Steam нет ссылки. Полная страница недоступна": { en: "No link in the public Steam bio. The full profile could not be checked.", uk: "У публічному описі Steam немає посилання. Повний профіль перевірити не вдалося." },
+  "Steam вернул неизвестный формат профиля": { en: "Unrecognized Steam profile format", uk: "Невідомий формат профілю Steam" },
+  "Steam не подтвердил SteamID владельца страницы": { en: "Steam did not confirm the profile owner's Steam ID", uk: "Steam не підтвердив Steam ID власника сторінки" },
+  "Разрешите расширению доступ к steamcommunity.com": { en: "Grant the extension access to steamcommunity.com", uk: "Дозволь розширенню доступ до steamcommunity.com" },
+  "Ссылка в публичном описании Steam": { en: "Link in the public Steam bio", uk: "Посилання в публічному описі Steam" },
+  "Ссылка в игровом нике": { en: "Link in the in-game name", uk: "Посилання в ігровому ніку" },
   "Укажите Twitch-логин и источник проверки": { en: "Enter a Twitch login and verification source", uk: "Вкажи Twitch-логін і джерело перевірки" },
   "401: войдите в FACEIT в этой вкладке": { en: "401: sign in to FACEIT in this tab", uk: "401: увійди у FACEIT у цій вкладці" },
   "401: источник требует авторизацию": { en: "401: sign-in required", uk: "401: потрібна авторизація" },

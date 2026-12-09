@@ -108,17 +108,17 @@ function channelChip(login, row) {
   const parts = (row.evidence || []).filter(e => e.login === login).map(evidenceLabel);
   if (info?.exists) {
     const stats = element('span','stats');
+    if (info.followers != null) {
+      const followers = element('span','followers'); followers.append(icon('person'), document.createTextNode(compact(info.followers)));
+      stats.append(followers);
+      parts.push(t('Followers: {0}', info.followers.toLocaleString(language)));
+    }
     if (info.live) {
       chip.classList.add('is-live');
       const live = element('span','live-badge'); live.append(element('span','dot'), document.createTextNode('LIVE'));
       if (info.viewers != null) { live.append(icon('eye'), document.createTextNode(compact(info.viewers))); }
       stats.append(live);
       parts.push(t('Live'), info.game);
-    }
-    if (info.followers != null) {
-      const followers = element('span','followers'); followers.append(icon('person'), document.createTextNode(compact(info.followers)));
-      stats.append(followers);
-      parts.push(t('Followers: {0}', info.followers.toLocaleString(language)));
     }
     if (info.viewers != null) parts.push(t('Viewers: {0}', info.viewers.toLocaleString(language)));
     parts.push(info.displayName, info.type);

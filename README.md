@@ -28,6 +28,8 @@ git tag v1.2.2
 git push --follow-tags
 ```
 
+Без тегов: закоммитьте версию, затем GitHub → Actions → **Release** → **Run workflow** (ветка `main`). Тег `vX.Y.Z` создастся сам.
+
 GitHub Actions (`.github/workflows/release.yml`) прогоняет тесты, собирает обе версии, подписывает Firefox-сборку на addons.mozilla.org как **unlisted** (публично в каталоге не появляется), создаёт релиз с `.xpi`, Chrome-ZIP, исходниками и `updates.json`. В manifest Firefox прописан `update_url` на `releases/latest/download/updates.json`, так что установленные копии подтягивают новую версию сами.
 
 Однократная настройка:

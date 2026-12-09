@@ -1,8 +1,10 @@
 name: Release
-# Push a tag like v1.2.2 (version must match src/manifest.json) to build, sign and publish.
+# Either push a tag like v1.2.2, or run it from the Actions tab (Run workflow):
+# version is taken from src/manifest.json, the tag is created by the release.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -20,7 +22,7 @@ jobs:
         id: ver
         run: |
           VERSION=$(node -p "require('./src/manifest.json').version")
-          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $VERSION (run: npm run bump -- X.Y.Z)"; exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -63,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=${{ steps.ver.outputs.version }}
-          gh release create "v$V" --title "v$V" --generate-notes \
+          gh release create "v$V" --title "v$V" --generate-notes --target "$GITHUB_SHA" \
             "release/lobby-stream-finder-$V-firefox.xpi" \
             "release/lobby-stream-finder-$V-chrome.zip" \
             "release/lobby-stream-finder-$V-source.zip" \

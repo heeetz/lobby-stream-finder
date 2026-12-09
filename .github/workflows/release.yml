@@ -66,6 +66,38 @@ jobs:
           ' "$ADDON_ID" "$V" "$URL"
           cat release/updates.json
 
+      - name: Upload and submit to Chrome Web Store
+        # Runs only when all CWS_* secrets are set (see docs/chrome-web-store.md).
+        env:
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+        run: |
+          if [ -z "$CWS_CLIENT_ID" ] || [ -z "$CWS_CLIENT_SECRET" ] || [ -z "$CWS_REFRESH_TOKEN" ] || [ -z "$CWS_PUBLISHER_ID" ] || [ -z "$CWS_EXTENSION_ID" ]; then
+            echo "Chrome Web Store secrets not set, skipping."; exit 0
+          fi
+          set -euo pipefail
+          TOKEN=$(curl -fsS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$CWS_CLIENT_ID" \
+            --data-urlencode "client_secret=$CWS_CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$CWS_REFRESH_TOKEN" \
+            -d grant_type=refresh_token | jq -r .access_token)
+          echo "::add-mask::$TOKEN"
+          ITEM="https://chromewebstore.googleapis.com/v2/publishers/$CWS_PUBLISHER_ID/items/$CWS_EXTENSION_ID"
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/zip" \
+            --data-binary "@release/lobby-stream-finder-${{ steps.ver.outputs.version }}-chrome.zip" \
+            "https://chromewebstore.googleapis.com/upload/v2/publishers/$CWS_PUBLISHER_ID/items/$CWS_EXTENSION_ID:upload" | tee upload.json
+          STATE=$(jq -r .uploadState upload.json)
+          for i in $(seq 1 30); do
+            [ "$STATE" != "IN_PROGRESS" ] && break; sleep 10
+            STATE=$(curl -fsS -H "Authorization: Bearer $TOKEN" "$ITEM:fetchStatus" | tee status.json | jq -r .lastAsyncUploadState)
+          done
+          if [ "$STATE" != "SUCCEEDED" ]; then echo "::error::Chrome Web Store upload state: $STATE"; exit 1; fi
+          curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$ITEM:publish" | tee publish.json
+          echo "Submitted to Chrome Web Store review."
+
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

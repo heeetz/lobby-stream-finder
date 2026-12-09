@@ -19,4 +19,4 @@ npm run build   # dist/firefox, dist/chrome и архивы в release/
 
 Workflow прогоняет тесты, подписывает Firefox-сборку на AMO (unlisted) и публикует релиз с `.xpi`, Chrome-ZIP и `updates.json`. Установленные Firefox подтягивают обновление по `update_url` из manifest.
 
-Секреты репозитория: `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` ([ключи AMO](https://addons.mozilla.org/developers/addon/api/key/)). Каждая версия должна быть больше предыдущей. Gecko ID `lobby-stream-finder@heeetz` не менять.
+Секреты репозитория: `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` ([ключи AMO](https://addons.mozilla.org/developers/addon/api/key/)). Для Chrome Web Store — см. [chrome-web-store.md](chrome-web-store.md). Каждая версия должна быть больше предыдущей. Gecko ID `lobby-stream-finder@heeetz` не менять.

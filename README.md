@@ -29,4 +29,4 @@ Cookies, токены и пароли не читаются и не сохран
 
 ---
 
-[Релизы](https://github.com/heeetz/lobby-stream-finder/releases) · [Разработка и выпуск версий](docs/development.md) · [MIT](LICENSE)
+[Релизы](https://github.com/heeetz/lobby-stream-finder/releases) · [Конфиденциальность](docs/privacy.md) · [Разработка](docs/development.md) · [MIT](LICENSE)

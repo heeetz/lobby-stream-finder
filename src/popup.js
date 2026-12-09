@@ -97,7 +97,7 @@ function icon(name) {
   svg.setAttribute('viewBox','0 0 16 16'); svg.setAttribute('aria-hidden','true'); svg.classList.add('icon');
   path.setAttribute('d', ICONS[name]); svg.append(path); return svg;
 }
-function compact(value) { return new Intl.NumberFormat(language, { notation:'compact', maximumFractionDigits:1 }).format(value); }
+function compact(value) { return new Intl.NumberFormat('en', { notation:'compact', maximumFractionDigits:1 }).format(value); }
 function channelChip(login, row) {
   const info = state.channels?.[login];
   const wrap = element('div','channel');
@@ -138,7 +138,6 @@ function playerCard(row) {
   const isStreamer = selectedStreamer?.id === row.faceitId;
   const missing = !!row.twitchLogin && state.channels?.[row.twitchLogin]?.exists === false;
   const card = element('article',`player is-${row.status}${excluded && row.status==='confirmed' ? ' is-excluded' : ''}${isStreamer ? ' is-streamer' : ''}`); card.dataset.id = row.faceitId;
-  const top = element('div','row');
   const copyLabel = element('label','check select-copy'); copyLabel.title = t('Include in copy');
   const checkbox = element('input'); checkbox.type='checkbox'; checkbox.checked=row.status==='confirmed' && !excluded && !missing && !isStreamer; checkbox.disabled=row.status!=='confirmed' || !actionable() || isStreamer || missing;
   checkbox.setAttribute('aria-label',t('Copy channel for {0}', row.lobbyNick));
@@ -146,31 +145,33 @@ function playerCard(row) {
   copyLabel.append(checkbox);
   const nick = element('div','player-nick',row.lobbyNick); nick.title = row.lobbyNick;
   const sub = row.realNick && row.realNick !== row.lobbyNick ? `FACEIT: ${row.realNick}` : row.gameNick && row.gameNick !== row.lobbyNick ? t('In game: {0}', row.gameNick) : '';
-  if (sub) nick.append(element('span','real-nick',sub));
-  top.append(copyLabel, avatar(row), nick);
+  card.append(copyLabel, avatar(row), nick);
+  if (sub) { const subLine = element('div','player-sub',sub); subLine.title = sub; card.append(subLine); }
+  const steamOnly = !row.twitchLogin && row.status === 'error' && row.issues?.length === 1 && row.issues[0].source === 'Steam';
   if (row.twitchLogin) {
-    const channel = channelChip(row.twitchLogin,row);
-    channel.querySelector('.twitch').setAttribute('aria-label', t(labels[row.status]) + ' · @' + row.twitchLogin);
-    top.append(channel);
+    const channel = channelChip(row.twitchLogin,row), pill = channel.querySelector('.twitch'), stats = channel.querySelector('.stats');
+    pill.setAttribute('aria-label', t(labels[row.status]) + ' · @' + row.twitchLogin);
+    card.append(pill); if (stats) card.append(stats);
   }
   else {
-    const steamOnly = row.status === 'error' && row.issues?.length === 1 && row.issues[0].source === 'Steam';
     const steamLabels = {STEAM_PRIVATE:'Private Steam profile', STEAM_PARTIAL:'Partially checked'};
     const label = steamOnly ? steamLabels[row.issues[0].code] || 'Steam unavailable' : labels[row.status];
-    top.append(element('span',`badge ${steamOnly ? 'review' : row.status}`,t(label || row.status)));
+    card.append(element('span',`badge ${steamOnly ? 'review' : row.status}`,t(label || row.status)));
   }
   const star = element('button',`star${isStreamer ? ' on' : ''}`, isStreamer ? '★' : '☆'); star.type='button';
   star.title = isStreamer ? t('Selected streamer') : t('Select streamer');
   star.setAttribute('aria-label', star.title);
   star.setAttribute('aria-pressed', String(isStreamer));
   star.addEventListener('click',()=>setStreamer(row));
-  top.append(star);
-  card.append(top);
+  const toggle = element('button','toggle-more'); toggle.type='button';
+  toggle.title = t('Details'); toggle.setAttribute('aria-label', t('Details')); toggle.setAttribute('aria-expanded','false');
+  card.append(star, toggle);
 
   const meta = element('div','meta');
   const more = element('details','more');
   more.append(element('summary','',t('Details')));
-  if (row.status === 'confirmed') meta.append(element('span','badge confirmed',t('Confirmed')));
+  toggle.addEventListener('click',()=>{ more.open = !more.open; });
+  more.addEventListener('toggle',()=>{ toggle.setAttribute('aria-expanded', String(more.open)); card.classList.toggle('is-open', more.open); });
   meta.append(more);
   const links = element('div','links');
   if (row.faceitUrl) links.append(link('FACEIT',row.faceitUrl));
@@ -194,12 +195,12 @@ function playerCard(row) {
     choose.addEventListener('click',()=> { more.open=true; details.open=true; loginInput.value=login; sourceInput.value=t('Manual link check'); loginInput.focus(); });
     line.append(choose); meta.append(line);
   }
-  if (row.twitchLogin && state.channels?.[row.twitchLogin]?.exists === false) meta.append(element('p','issue',t('Channel unavailable on Twitch. Excluded from copy.')));
+  if (missing) more.append(element('p','hint',t('Channel unavailable on Twitch. Excluded from copy.')));
   for(const hint of row.hints || []) more.append(element('p','hint',diagnostic(hint)));
   if(row.note) more.append(element('p','hint',diagnostic(row.note)));
   for(const error of row.issues || []) {
     const retry = error.retryAt ? ' · ' + t('Retry after {0}', new Date(error.retryAt).toLocaleTimeString(language)) : '';
-    meta.append(element('p','issue',`${diagnostic(error.source)}: ${diagnostic(error.message)}${retry}`));
+    (steamOnly ? more : meta).append(element('p', steamOnly ? 'hint' : 'issue',`${diagnostic(error.source)}: ${diagnostic(error.message)}${retry}`));
   }
   const small = (row.notes || []).map(diagnostic);
   if (row.cached) small.push(t('Cached'));

@@ -30,7 +30,9 @@ const frame=document.createElement('iframe');frame.style='width:510px;height:900
 const storage=memoryStorage(),cache=new Cache(storage);
 let portListener=()=>{};
 const engine=new SearchController({cache,bindFaceit:async()=>({tabId:1,fetch:async path=>path.includes('/match/')?smallMatch():profile(path.endsWith(idA)?idA:idB,'fixture_channel')}),steam:async()=>({evidence:[]}),emit:state=>portListener({type:'STATE',state})});
-const mock={tabs:{query:async()=>[{id:1,url:`https://www.faceit.com/ru/cs2/room/${matchA}`}]},runtime:{connect:()=>({onMessage:{addListener:fn=>portListener=fn},onDisconnect:{addListener:()=>{}}}),sendMessage:async msg=>{
+const mock={storage:{local:storage},i18n:{getUILanguage:()=> 'ru-RU'},tabs:{query:async()=>[{id:1,url:`https://www.faceit.com/ru/cs2/room/${matchA}`}]},runtime:{connect:()=>({onMessage:{addListener:fn=>portListener=fn},onDisconnect:{addListener:()=>{}}}),sendMessage:async msg=>{
+  if(msg.type==='TWITCH_STATUS')return {connected:false, clientId:'', redirectUri:'https://example.test/redirect'};
+  if(msg.type==='TWITCH_CONNECT')return {error:{message:'Вставьте Client ID приложения Twitch (латиница и цифры)'}};
   if(msg.type==='GET_STATE')return {state:structuredClone(engine.state)};
   if(msg.type==='START')await engine.start(msg.request);
   if(msg.type==='EXCLUDE')await engine.exclude(msg.id,msg.value);
@@ -61,6 +63,33 @@ await test('Popup: manual correction is saved with ID/source/date and removable'
   form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();
   const mapping=await cache.manual(idA);assert(mapping.twitchLogin==='manual_channel' && mapping.checkedAt && mapping.source==='Fixture proof','Missing manual metadata');
   assert(d.querySelector('.danger'),'Remove binding missing');d.querySelector('.danger').click();await tick();assert(await cache.manual(idA)===null,'Manual delete failed');
+});
+await test('Settings replace the match screen; help, drafts, language and selection survive back navigation', async()=>{
+  const d=w.document, q=selector=>d.querySelector(selector);
+  const url=q('#match-url').value, preview=q('#copy-preview').textContent;
+  q('.more').open=true; q('.edit').open=true;
+  q('.manual-form input').value='unsaved_draft';
+  q('#settings-toggle').click(); await tick();
+  assert(q('#match-screen').hidden && !q('#settings').hidden, 'Settings must replace the match screen');
+  assert(d.activeElement===q('#settings-back'), 'Back must receive focus');
+  const help=q('[aria-controls="format-help"]');
+  help.click(); assert(!q('#format-help').hidden && help.getAttribute('aria-expanded')==='true','Missing inline help');
+  q('#enemy-prefix').value='against'; q('#enemy-prefix').dispatchEvent(new w.Event('input'));
+  assert(q('#format-example').textContent.includes('against @opponent'),'Format preview stale');
+  for(const [lang,title,find] of [['en','Settings','Find Twitch'],['uk','Налаштування','Знайти Twitch'],['ru','Настройки','Найти Twitch']]) {
+    q('#language').value=lang; q('#language').dispatchEvent(new w.Event('change')); await tick();
+    assert(d.documentElement.lang===lang && q('#settings-heading').textContent===title && q('#start').textContent===find,'Localization failed for '+lang);
+    assert((await storage.get('uiLanguage')).uiLanguage===lang, 'Choice not saved');
+    assert(d.documentElement.scrollWidth<=d.documentElement.clientWidth, 'Popup overflows horizontally');
+  }
+  q('#connection-setup').open=true; q('#twitch-connect').click(); await tick();
+  assert(q('#settings-notice').textContent.includes('Client ID'),'Connection error must appear on settings screen');
+  q('#settings-back').click();
+  assert(q('#settings').hidden && !q('#match-screen').hidden && d.activeElement===q('#settings-toggle'),'Back failed');
+  assert(q('#match-url').value===url && q('#copy-preview').textContent===preview && !q('.select-copy input').checked,'Match selection changed');
+  assert(q('.manual-form input').value==='unsaved_draft' && q('.more').open && q('.edit').open,'Draft lost');
+  q('#settings-toggle').click(); d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  assert(q('#settings').hidden,'Escape did not return to the match');
 });
 await test('Popup: untrusted nickname is text, no injected elements',async()=>{
   const next=structuredClone(engine.state);next.results[0].lobbyNick='<img src=x onerror=alert(1)>';

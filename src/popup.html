@@ -1,64 +1,77 @@
 <!doctype html>
-<html lang="ru">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lobby Stream Finder</title><link rel="stylesheet" href="popup.css"></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lobby Stream Finder</title><link rel="stylesheet" href="popup.css">
+</head>
 <body>
-<header class="top">
-  <img class="logo" src="icons/icon-48.png" width="30" height="30" alt="">
-  <div class="title"><h1>FACEIT <span>→</span> Twitch</h1><p>Twitch-каналы игроков из лобби</p></div>
-  <div id="phase" class="phase" data-phase="idle">Готово</div>
-  <button id="settings-toggle" class="icon-btn ghost" type="button" title="Настройки" aria-label="Настройки" aria-expanded="false">⚙</button>
-  <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
-</header>
-<section id="settings" class="settings" hidden>
-  <h3>Формат копирования</h3>
-  <p class="muted">Отметьте ☆ стримера, за которого модерируете. Его тиммейты пойдут после первого префикса, соперники после второго. Сам стример не упоминается.</p>
-  <div class="grid2">
-    <label>Своя команда<input id="team-prefix" type="text" maxlength="20" placeholder="w/"></label>
-    <label>Соперники<input id="enemy-prefix" type="text" maxlength="20" placeholder="vs/"></label>
+<div id="match-screen" class="screen">
+  <header class="top">
+    <img src="icons/icon-48.png" width="28" height="28" alt="">
+    <h1>Lobby Stream Finder</h1><span id="phase" class="phase"></span>
+    <button id="settings-toggle" class="icon" type="button" data-label="Settings" aria-controls="settings">⚙</button>
+    <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
+  </header>
+  <main id="match-body" class="scroll">
+    <form id="search-form">
+      <div class="url-row">
+        <input id="match-url" type="url" data-placeholder="Match link" data-label="Match link" required autocomplete="off" spellcheck="false">
+        <button id="current-tab" class="icon" type="button" data-label="Use current tab">↻</button>
+      </div>
+      <div class="actions">
+        <button class="primary" id="start" data-t="Find Twitch"></button>
+        <button id="cancel" type="button" hidden data-t="Stop"></button>
+        <label class="switch" data-title="Fetch fresh profiles"><input id="force" type="checkbox"><span data-t="Skip cache"></span></label>
+      </div>
+    </form>
+    <p id="notice" class="notice" role="status"></p>
+    <textarea id="copy-fallback" readonly data-label="Logins to copy" hidden></textarea>
+    <div id="results"></div>
+    <section id="empty">
+      <p data-t="Paste a FACEIT match link or open a lobby."></p>
+      <details><summary data-t="How are channels verified?"></summary>
+      <p data-t="A public FACEIT or Steam link, or a manual check, confirms a channel. A matching nickname alone is insufficient."></p></details>
+    </section>
+  </main>
+  <footer>
+    <div id="tools" hidden>
+      <label class="streamer"><span data-t="Streamer"></span><select id="streamer"></select></label>
+      <output id="copy-preview" class="preview" data-label="Preview"></output>
+    </div>
+    <div class="bar"><div class="stats"><strong id="found-count"></strong><small id="progress"></small></div>
+      <button id="retry" type="button" hidden></button><button id="copy" class="primary" type="button" disabled></button>
+    </div>
+  </footer>
+</div>
+<section id="settings" class="screen" hidden aria-labelledby="settings-heading">
+  <header class="top"><button id="settings-back" class="icon" data-label="Back to match">←</button>
+    <h1 id="settings-heading" data-t="Settings"></h1></header>
+  <div class="scroll settings-body">
+    <label class="language"><span data-t="Language"></span><select id="language">
+      <option value="auto" data-t="Browser language"></option><option value="uk" lang="uk">Українська</option>
+      <option value="ru" lang="ru">Русский</option><option value="en" lang="en">English</option></select></label>
+    <section class="group">
+      <div class="heading"><h3 data-t="Copy format"></h3><button type="button" class="help" aria-controls="format-help" aria-expanded="false" data-label="Copy format help">?</button></div>
+      <p class="explain" hidden id="format-help" data-t="Select your streamer to group teammates and opponents. The streamer is left out of the message."></p>
+      <div class="grid2">
+        <label><span data-t="Your team"></span><input id="team-prefix" type="text" maxlength="20"></label>
+        <label><span data-t="Opponents"></span><input id="enemy-prefix" type="text" maxlength="20"></label>
+      </div>
+      <output id="format-example" class="preview" data-label="Preview"></output>
+    </section>
+    <section class="group">
+      <div class="heading"><h3 data-t="Twitch connection"></h3><button class="help" type="button" aria-controls="connection-help" aria-expanded="false" data-label="Connection help">?</button></div>
+      <p class="explain" hidden id="connection-help" data-t="Connecting adds live status and follower counts. You can search for channels without signing in."></p>
+      <div class="connection"><span id="twitch-state" role="status"></span><button id="twitch-disconnect" type="button" hidden data-t="Disconnect"></button></div>
+      <details id="connection-setup"><summary data-t="Set up connection"></summary>
+        <a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener noreferrer" data-t="Register a public Twitch app"></a>
+        <p data-t="Use category “Other” and client type “Public”. Add this redirect URL, then paste your Client ID below."></p>
+        <label for="redirect-uri">Redirect URL</label><div class="url-row"><input id="redirect-uri" type="text" readonly><button id="copy-redirect" data-t="Copy"></button></div>
+        <label for="client-id">Client ID</label><div class="url-row"><input id="client-id" type="text" autocomplete="off" spellcheck="false"><button id="twitch-connect" class="primary" data-t="Connect"></button></div>
+      </details>
+      <p id="settings-notice" class="issue" role="alert"></p>
+    </section>
   </div>
-  <h3>Проверка каналов Twitch <span class="opt">необязательно</span></h3>
-  <p class="muted">Показывает, существует ли канал, число фолловеров и идёт ли эфир. Работает через официальный API Twitch с вашим собственным приложением:</p>
-  <ol class="steps">
-    <li>Откройте <a href="https://dev.twitch.tv/console/apps/create" target="_blank" rel="noopener noreferrer">dev.twitch.tv → Register Your Application</a>.</li>
-    <li>OAuth Redirect URL — вставьте этот адрес:
-      <div class="url-row"><input id="redirect-uri" type="text" readonly><button id="copy-redirect" type="button">Копировать</button></div></li>
-    <li>Category: Other, Client Type: <b>Public</b>. Создайте и скопируйте Client ID сюда:</li>
-  </ol>
-  <div class="url-row"><input id="client-id" type="text" placeholder="Client ID" autocomplete="off" spellcheck="false"><button id="twitch-connect" class="primary" type="button">Подключить</button><button id="twitch-disconnect" type="button" hidden>Отключить</button></div>
-  <p id="twitch-state" class="state-line"></p>
 </section>
-<main>
-  <form id="search-form" class="search">
-    <label for="match-url" class="sr">Ссылка на матч</label>
-    <div class="url-row">
-      <input id="match-url" type="url" placeholder="Ссылка на комнату faceit.com/…/cs2/room/…" required autocomplete="off" spellcheck="false">
-      <button id="current-tab" class="icon-btn" type="button" title="Взять матч из текущей вкладки" aria-label="Взять матч из текущей вкладки">⟲</button>
-    </div>
-    <div class="actions">
-      <button class="primary" id="start" type="submit">Найти Twitch</button>
-      <button id="cancel" type="button" hidden>Остановить</button>
-      <label class="switch" title="Перепроверить всех игроков, не используя сохранённые результаты"><input id="force" type="checkbox"><span></span>Без кэша</label>
-    </div>
-  </form>
-  <p id="notice" role="status" aria-live="polite"></p>
-  <textarea id="copy-fallback" readonly aria-label="Логины для ручного копирования" hidden></textarea>
-  <div id="results"></div>
-  <section id="empty" class="empty">
-    <div class="empty-icon" aria-hidden="true">🔍</div>
-    <p><strong>Откройте комнату матча на FACEIT</strong> и нажмите «Найти Twitch». Ссылка подставится сама.</p>
-    <p class="muted">Канал считается найденным только по явной ссылке в профиле FACEIT или Steam, либо после вашей ручной проверки. Совпадение ников доказательством не считается.</p>
-  </section>
-</main>
-<footer class="bar-wrap">
-<div id="tools" class="tools" hidden>
-  <label class="streamer-pick"><span>★ Стример</span><select id="streamer" aria-label="Стример, за которого вы модерируете"></select></label>
-  <div id="copy-preview" class="preview" title="Так будет скопировано"></div>
-</div>
-<div class="bar" aria-label="Копирование Twitch-логинов">
-  <div class="stats"><strong id="found-count">Найдено: 0</strong><small id="progress">Откройте матч или вставьте ссылку</small></div>
-  <button id="retry" type="button" hidden title="Повторно проверить игроков, у которых источник вернул ошибку">Повторить ошибки</button>
-  <button id="copy" class="primary" type="button" disabled>Копировать</button>
-</div>
-</footer>
 <script type="module" src="popup.js"></script>
 </body></html>

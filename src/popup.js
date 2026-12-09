@@ -1,6 +1,8 @@
 import { ext } from './platform/api.js';
 import { matchIdFromUrl } from './core/match.js';
-import { twitchUrl, safeSourceUrl, copyText, copyable, safeAvatar } from './core/twitch.js';
+import { twitchUrl, safeSourceUrl, copyText, safeAvatar } from './core/twitch.js';
+
+import { preferredLanguage, translator } from './ui/i18n.js';
 
 const $ = selector => document.querySelector(selector);
 let state = { phase:'idle', results:[], teams:[], excluded:[] };
@@ -22,7 +24,22 @@ function matchStreamer() {
   const byLogin = format.streamerLogin && state.results.find(r => r.twitchLogin === format.streamerLogin);
   if (byLogin) { format = { ...format, streamerId: byLogin.faceitId }; saveFormat(); }
 }
-const labels = { pending:'Ищу…', confirmed:'Найден', review:'Несколько', 'not-found':'Нет Twitch', error:'Ошибка' };
+const labels = { pending:'Searching…', confirmed:'Confirmed', review:'Needs review', 'not-found':'No Twitch', error:'Error' };
+let language, t, diagnostic;
+function applyLanguage(choice) {
+  language = preferredLanguage(choice, ext.i18n?.getUILanguage() || navigator.language);
+  ({ t, diagnostic } = translator(language));
+  document.documentElement.lang = language;
+  $('#language').value = ['uk','ru','en'].includes(choice) ? choice : 'auto';
+  for (const node of document.querySelectorAll('[data-t]')) node.textContent = t(node.dataset.t);
+  for (const node of document.querySelectorAll('[data-label]')) {
+    node.setAttribute('aria-label', t(node.dataset.label));
+    node.title = t(node.dataset.label);
+  }
+  for (const node of document.querySelectorAll('[data-title]')) node.title = t(node.dataset.title);
+  for (const node of document.querySelectorAll('[data-placeholder]')) node.placeholder = t(node.dataset.placeholder);
+  lastSignature = null;
+}
 const actionable = () => !['stale','loading'].includes(state.phase);
 
 function element(tag, className, value) {
@@ -32,12 +49,12 @@ function element(tag, className, value) {
 function link(label,url) {
   const node = element('a','',label); node.href = safeSourceUrl(url) || '#'; node.target='_blank'; node.rel='noopener noreferrer'; return node;
 }
-async function command(message) {
+async function command(message, notice = $('#notice')) {
   try {
     const answer = await ext.runtime.sendMessage(message);
     if (answer?.error) throw new Error(answer.error.message);
     return answer;
-  } catch (error) { $('#notice').textContent = error.message || 'Фоновая страница недоступна; откройте расширение заново'; }
+  } catch (error) { notice.textContent = diagnostic(error.message) || t('Connection lost. Reopen the extension.'); }
 }
 async function currentTab() {
   const [tab] = await ext.tabs.query({active:true,currentWindow:true});
@@ -54,18 +71,30 @@ function avatar(row) {
 }
 function initial(row) { return ([...(row.realNick || row.lobbyNick || '?').replace(/[^\p{L}\p{N}]/gu,'')][0] || '?').toUpperCase(); }
 
-const fmtNum = n => n == null ? '' : n >= 1e6 ? (n/1e6).toFixed(n>=1e7?0:1).replace('.',',')+' млн' : n >= 1e3 ? (n/1e3).toFixed(n>=1e4?0:1).replace('.',',')+' тыс.' : String(n);
+function evidenceLabel(e) {
+  const detail = e.strength === 'manual' ? e.detail : diagnostic(e.detail);
+  return [diagnostic(e.source), detail].filter(Boolean).join(' · ');
+}
 function channelChip(login, row) {
   const info = state.channels?.[login];
-  const chip = link('', twitchUrl(login)); chip.className = 'twitch';
+  const chip = link('', twitchUrl(login));
+  chip.className = 'twitch';
   if (info?.live) chip.append(element('span','live','LIVE'));
-  chip.append(element('span','login','@'+login));
-  if (info?.exists && info.followers != null) chip.append(element('span','followers',fmtNum(info.followers)));
-  const proof = (row.evidence || []).filter(e => e.login === login).map(e => `${e.source}: ${e.detail || ''}`).join('\n');
-  const parts = [proof || 'Открыть канал'];
-  if (info?.exists) parts.push(`${info.displayName}${info.followers != null ? ` · ${info.followers.toLocaleString('ru-RU')} фолловеров` : ''}${info.live ? ` · в эфире${info.viewers != null ? ', зрителей: '+info.viewers : ''}${info.game ? ' · '+info.game : ''}` : ''}${info.type ? ' · '+info.type : ''}`);
-  if (info?.exists === false) { chip.classList.add('missing'); parts.push('Канал не найден на Twitch: ссылка устарела или канал переименован. В копирование не попадёт'); }
-  chip.title = parts.join('\n'); return chip;
+  chip.append(element('span','login','@' + login));
+  const parts = (row.evidence || []).filter(e => e.login === login).map(evidenceLabel);
+  if (info?.exists) {
+    if (info.followers != null) {
+      const number = new Intl.NumberFormat(language, { notation:'compact' }).format(info.followers);
+      chip.append(element('span','followers',number));
+      parts.push(t('Followers: {0}', info.followers.toLocaleString(language)));
+    }
+    if (info.live) parts.push(t('Live'), info.game);
+    if (info.viewers != null) parts.push(t('Viewers: {0}', info.viewers.toLocaleString(language)));
+    parts.push(info.displayName, info.type);
+  }
+  if (info?.exists === false) { chip.classList.add('missing'); parts.push(t('Channel unavailable on Twitch. Excluded from copy.')); }
+  chip.title = parts.filter(Boolean).join('\n') || t('Open channel');
+  return chip;
 }
 
 function playerCard(row) {
@@ -74,63 +103,80 @@ function playerCard(row) {
   const missing = !!row.twitchLogin && state.channels?.[row.twitchLogin]?.exists === false;
   const card = element('article',`player is-${row.status}${excluded && row.status==='confirmed' ? ' is-excluded' : ''}${isStreamer ? ' is-streamer' : ''}`); card.dataset.id = row.faceitId;
   const top = element('div','row');
-  const copyLabel = element('label','check select-copy'); copyLabel.title = 'Включить в копирование';
+  const copyLabel = element('label','check select-copy'); copyLabel.title = t('Include in copy');
   const checkbox = element('input'); checkbox.type='checkbox'; checkbox.checked=row.status==='confirmed' && !excluded && !missing && !isStreamer; checkbox.disabled=row.status!=='confirmed' || !actionable() || isStreamer || missing;
-  checkbox.setAttribute('aria-label',`Копировать Twitch игрока ${row.lobbyNick}`);
+  checkbox.setAttribute('aria-label',t('Copy channel for {0}', row.lobbyNick));
   checkbox.addEventListener('change',()=>{ command({type:'EXCLUDE',id:row.faceitId,value:!checkbox.checked}); });
   copyLabel.append(checkbox);
   const nick = element('div','player-nick',row.lobbyNick); nick.title = row.lobbyNick;
-  const sub = row.realNick && row.realNick !== row.lobbyNick ? `FACEIT: ${row.realNick}` : row.gameNick && row.gameNick !== row.lobbyNick ? `в игре: ${row.gameNick}` : '';
+  const sub = row.realNick && row.realNick !== row.lobbyNick ? `FACEIT: ${row.realNick}` : row.gameNick && row.gameNick !== row.lobbyNick ? t('In game: {0}', row.gameNick) : '';
   if (sub) nick.append(element('span','real-nick',sub));
   top.append(copyLabel, avatar(row), nick);
-  if (row.twitchLogin) top.append(channelChip(row.twitchLogin,row));
-  else top.append(element('span',`badge ${row.status}`,labels[row.status] || row.status));
+  if (row.twitchLogin) {
+    const channel = channelChip(row.twitchLogin,row);
+    channel.setAttribute('aria-label', t(labels[row.status]) + ' · @' + row.twitchLogin);
+    top.append(channel);
+  }
+  else top.append(element('span',`badge ${row.status}`,t(labels[row.status] || row.status)));
   const star = element('button',`star${isStreamer ? ' on' : ''}`, isStreamer ? '★' : '☆'); star.type='button';
-  star.title = isStreamer ? 'Это стример, за которого вы модерируете (нажмите, чтобы снять)' : 'Я модерирую за этого стримера: копировать в формате «w/ … vs/ …»';
+  star.title = isStreamer ? t('Clear streamer') : t('Select streamer');
   star.setAttribute('aria-label', star.title);
+  star.setAttribute('aria-pressed', String(isStreamer));
   star.addEventListener('click',()=>setStreamer(isStreamer ? null : row));
   top.append(star);
   card.append(top);
 
   const meta = element('div','meta');
+  const more = element('details','more');
+  more.append(element('summary','',t('Details')));
+  if (row.status === 'confirmed') meta.append(element('span','badge confirmed',t('Confirmed')));
+  meta.append(more);
   const links = element('div','links');
   if (row.faceitUrl) links.append(link('FACEIT',row.faceitUrl));
   if (row.steamId) links.append(link('Steam',`https://steamcommunity.com/profiles/${row.steamId}/`));
-  if (!row.twitchLogin && row.status !== 'pending') links.append(link('Поиск на Twitch',`https://www.twitch.tv/search?term=${encodeURIComponent(row.realNick || row.lobbyNick)}`));
-  meta.append(links);
+  if (!row.twitchLogin && row.status !== 'pending') links.append(link(t('Search Twitch'),`https://www.twitch.tv/search?term=${encodeURIComponent(row.realNick || row.lobbyNick)}`));
+  more.append(links);
+  for (const e of row.evidence || []) {
+    const proof = element('p','evidence');
+    if (e.url) proof.append(link(evidenceLabel(e), e.url));
+    else proof.textContent = evidenceLabel(e);
+    more.append(proof);
+  }
+  if (row.checkedAt && Number.isFinite(Date.parse(row.checkedAt))) {
+    more.append(element('p','muted',t('Checked: {0}', new Date(row.checkedAt).toLocaleString(language))));
+  }
   const candidates = [...new Set((row.evidence || []).map(e=>e.login))];
   for(const login of candidates) {
     if(row.status !== 'review') break;
     const line = element('div','candidate'); line.append(channelChip(login,row));
-    const choose = element('button','','Это он'); choose.type='button';
-    choose.addEventListener('click',()=> { details.open=true; loginInput.value=login; sourceInput.value='Ручная проверка публичной ссылки'; loginInput.focus(); });
+    const choose = element('button','',t('Select channel')); choose.type='button';
+    choose.addEventListener('click',()=> { more.open=true; details.open=true; loginInput.value=login; sourceInput.value=t('Manual link check'); loginInput.focus(); });
     line.append(choose); meta.append(line);
   }
-  if (row.twitchLogin && state.channels?.[row.twitchLogin]?.exists === false) meta.append(element('p','issue','Twitch: канал не найден — ссылка в профиле устарела'));
-  for(const hint of row.hints || []) meta.append(element('p','hint',hint));
-  if(row.note) meta.append(element('p','hint',row.note));
+  if (row.twitchLogin && state.channels?.[row.twitchLogin]?.exists === false) meta.append(element('p','issue',t('Channel unavailable on Twitch. Excluded from copy.')));
+  for(const hint of row.hints || []) more.append(element('p','hint',diagnostic(hint)));
+  if(row.note) more.append(element('p','hint',diagnostic(row.note)));
   for(const error of row.issues || []) {
-    const retry = error.retryAt ? ` Повтор после ${new Date(error.retryAt).toLocaleTimeString('ru-RU')}.` : '';
-    meta.append(element('p','issue',`${error.source}: ${error.message}${retry}`));
+    const retry = error.retryAt ? ' · ' + t('Retry after {0}', new Date(error.retryAt).toLocaleTimeString(language)) : '';
+    meta.append(element('p','issue',`${diagnostic(error.source)}: ${diagnostic(error.message)}${retry}`));
   }
-  const small = [...(row.notes || [])];
-  if (row.manual) small.push(`вручную: ${row.manual.source}`);
-  if (row.cached) small.push('из кэша');
-  if (small.length && row.status !== 'pending') meta.append(element('p','muted',small.join(' · ')));
+  const small = (row.notes || []).map(diagnostic);
+  if (row.cached) small.push(t('Cached'));
+  if (small.length && row.status !== 'pending') more.append(element('p','muted',small.join(' · ')));
   card.append(meta);
 
-  const details = element('details','edit'); details.append(element('summary','',row.twitchLogin ? 'Исправить' : 'Указать вручную'));
+  const details = element('details','edit'); details.append(element('summary','',row.twitchLogin ? t('Edit channel') : t('Add manually')));
   const form = element('form','manual-form');
-  const loginInput = element('input'); loginInput.type='text'; loginInput.required=true; loginInput.maxLength=150; loginInput.value=row.twitchLogin || ''; loginInput.placeholder='@login или https://www.twitch.tv/login';
-  const sourceInput=element('input'); sourceInput.type='text'; sourceInput.required=true; sourceInput.maxLength=200; sourceInput.placeholder='Где проверена связь аккаунтов'; sourceInput.value=row.manual?.source || '';
-  const urlInput=element('input'); urlInput.type='url'; urlInput.placeholder='Ссылка на источник (необязательно)'; urlInput.value=row.manual?.sourceUrl || '';
-  for(const [title,input] of [['Twitch',loginInput],['Источник проверки',sourceInput],['Ссылка на источник',urlInput]]) {
+  const loginInput = element('input'); loginInput.type='text'; loginInput.required=true; loginInput.maxLength=150; loginInput.value=row.twitchLogin || ''; loginInput.placeholder='@login';
+  const sourceInput=element('input'); sourceInput.type='text'; sourceInput.required=true; sourceInput.maxLength=200; sourceInput.placeholder=t('Verification source'); sourceInput.value=row.manual?.source || '';
+  const urlInput=element('input'); urlInput.type='url'; urlInput.placeholder=t('Source URL (optional)'); urlInput.value=row.manual?.sourceUrl || '';
+  for(const [title,input] of [['Twitch',loginInput],[t('Verification source'),sourceInput],[t('Source URL (optional)'),urlInput]]) {
     const label=element('label','',title); label.append(input); form.append(label);
   }
   const actions=element('div','manual-actions');
-  const save=element('button','primary','Сохранить'); save.type='submit'; actions.append(save);
+  const save=element('button','primary',t('Save')); save.type='submit'; actions.append(save);
   if(row.manual) {
-    const remove=element('button','danger','Удалить привязку'); remove.type='button';
+    const remove=element('button','danger',t('Remove link')); remove.type='button';
     remove.addEventListener('click',async()=>{ remove.disabled=true; await command({type:'DELETE_MANUAL',id:row.faceitId}); remove.disabled=false; }); actions.append(remove);
   }
   form.addEventListener('submit',async event=>{
@@ -139,7 +185,7 @@ function playerCard(row) {
   });
   form.append(actions); details.append(form);
   details.append(element('p','ids',`FACEIT ID: ${row.faceitId}${row.steamId ? ' · SteamID: '+row.steamId : ''}`));
-  links.append(details); return card;
+  more.append(details); return card;
 }
 
 function currentCopy() { return copyText(state.results, state.excluded, state.channels || {}, format); }
@@ -148,21 +194,22 @@ function renderTools(text) {
   $('#tools').hidden = !has;
   if (!has) return;
   const select = $('#streamer'), current = format.streamerId && state.results.some(r => r.faceitId === format.streamerId) ? format.streamerId : '';
-  const options = [new Option('— без формата, просто список —','')];
+  const options = [new Option(t('Plain list'),'')];
   for (const team of state.teams || []) {
     const group = document.createElement('optgroup'); group.label = team.name;
     for (const r of state.results.filter(x => x.team === team.id)) group.append(new Option(`${r.lobbyNick}${r.twitchLogin ? ' · @'+r.twitchLogin : ''}`, r.faceitId));
     options.push(group);
   }
   select.replaceChildren(...options); select.value = current;
-  $('#copy-preview').textContent = text || 'Нечего копировать: нет подтверждённых каналов';
+  $('#copy-preview').textContent = text || t('Nothing selected');
   $('#copy-preview').classList.toggle('empty-preview', !text);
 }
 
 function render(next) {
   // Keep open editors and typed corrections while other players finish loading.
   const drafts=new Map([...document.querySelectorAll('.player')].map(card=>[card.dataset.id,{
-    open:card.querySelector('details')?.open,
+    more:card.querySelector('.more')?.open,
+    open:card.querySelector('.edit')?.open,
     values:[...card.querySelectorAll('.manual-form input')].map(n=>n.value),
     focus:[...card.querySelectorAll('.manual-form input')].indexOf(document.activeElement)
   }]));
@@ -173,23 +220,28 @@ function render(next) {
   const confirmed=state.results.filter(r=>r.status==='confirmed').length, failed=state.results.filter(r=>r.status==='error').length;
   const copyCount=(text.match(/@/g)||[]).length;
   renderTools(text);
-  $('#found-count').textContent=state.results.length ? `Найдено: ${confirmed} из ${state.results.length}` : 'Найдено: 0';
-  const phases={idle:'Откройте матч или вставьте ссылку',loading:'Получаю состав матча…',searching:`Проверено ${state.completed} из ${state.total}`,done:state.twitchError ? `Twitch: ${state.twitchError}` : `Готово · к копированию: ${copyCount}`,cancelled:'Поиск остановлен, показаны частичные результаты',stale:'Матч во вкладке сменился — запустите новый поиск',interrupted:'Поиск был прерван — запустите его ещё раз',error:'Не удалось получить состав'};
-  const chips={idle:'Готово',loading:'Состав…',searching:`${state.completed}/${state.total}`,done:'Готово',cancelled:'Остановлен',stale:'Устарело',interrupted:'Прерван',error:'Ошибка'};
-  $('#progress').textContent=phases[state.phase] || state.phase;
+  $('#found-count').textContent=t('Found: {0}/{1}',confirmed,state.results.length);
+  const phases = {
+    idle:'', loading:t('Loading roster…'), searching:t('Checked {0}/{1}',state.completed,state.total),
+    done:state.twitchError ? 'Twitch: ' + diagnostic(state.twitchError) : t('Selected: {0}',copyCount),
+    cancelled:t('Search stopped. Partial results are available.'), stale:t('The lobby changed. Run a new search.'),
+    interrupted:t('Search interrupted. Try again.'), error:t('Could not load the roster')
+  };
+  const chips = { idle:t('Ready'), loading:t('Loading…'), searching:state.completed+'/'+state.total,
+    done:t('Ready'), cancelled:t('Stopped'), stale:t('Match changed'), interrupted:t('Interrupted'), error:t('Error') };
+  $('#progress').textContent=phases[state.phase] ?? state.phase;
   $('#phase').textContent=chips[state.phase] || state.phase; $('#phase').dataset.phase=state.phase;
   const pct=state.phase==='loading'?8:state.total?Math.round(100*state.completed/state.total):0;
   $('#progress-bar').style.width=(['loading','searching'].includes(state.phase)||state.phase==='done'&&state.total?pct:0)+'%';
   const busy=['loading','searching'].includes(state.phase);
   $('#cancel').hidden=!busy; $('#start').disabled=busy;
-  $('#retry').hidden=busy || !failed || state.phase==='stale'; $('#retry').textContent=`Повторить ошибки (${failed})`;
+  $('#retry').hidden=busy || !failed || state.phase==='stale'; $('#retry').textContent=t('Retry errors ({0})',failed);
   $('#copy').disabled=!text || !actionable();
-  $('#copy').textContent=copyCount ? `Копировать ${copyCount}` : 'Копировать';
+  $('#copy').textContent=copyCount ? t('Copy {0}',copyCount) : t('Copy');
   $('#empty').hidden=state.results.length>0 || state.phase==='loading';
-  if(state.errors?.length) $('#notice').textContent=state.errors.map(e=>e.message).join(' · ');
-  else if(state.phase==='stale') $('#notice').textContent='Результаты относятся к предыдущему матчу. Копирование отключено.';
-  else if(state.phase==='loading') $('#notice').textContent='Подключаюсь к вкладке FACEIT. Если её нет, откроется новая в фоне.';
+  if(state.errors?.length) $('#notice').textContent=state.errors.map(e=>diagnostic(e.message)).join(' · ');
   else if(!copiedFlash) $('#notice').textContent='';
+  $('#tools').parentElement.hidden = !state.results.length && !busy && !state.errors?.length;
   const signature=JSON.stringify([state.results,state.excluded,state.phase==='stale',state.channels,format.streamerId]);
   if(signature===lastSignature) return; lastSignature=signature;
   const fragment=document.createDocumentFragment();
@@ -200,7 +252,8 @@ function render(next) {
     const list=element('div','team-list');
     for(const row of rows) {
       const card=playerCard(row), draft=drafts.get(row.faceitId);
-      if(draft?.open) { card.querySelector('details').open=true; [...card.querySelectorAll('.manual-form input')].forEach((input,i)=>input.value=draft.values[i] || ''); }
+      if(draft?.more) card.querySelector('.more').open=true;
+      if(draft?.open) { card.querySelector('.edit').open=true; [...card.querySelectorAll('.manual-form input')].forEach((input,i)=>input.value=draft.values[i] || ''); }
       list.append(card);
     }
     section.append(head,list); fragment.append(section);
@@ -213,11 +266,11 @@ function render(next) {
 }
 
 $('#match-url').addEventListener('input',()=>{ inputFromTab=false; });
-$('#current-tab').addEventListener('click',async()=>{ if(!await currentTab()) $('#notice').textContent='В текущей вкладке нет комнаты CS2 FACEIT'; });
+$('#current-tab').addEventListener('click',async()=>{ if(!await currentTab()) $('#notice').textContent=t('No FACEIT CS2 lobby in this tab'); });
 $('#search-form').addEventListener('submit',event=>{
   event.preventDefault(); $('#copy-fallback').hidden=true;
   const url=$('#match-url').value.trim();
-  if(!matchIdFromUrl(url)) { $('#notice').textContent='Нужна HTTPS-ссылка на комнату CS2 на faceit.com'; return; }
+  if(!matchIdFromUrl(url)) { $('#notice').textContent=t('Enter an HTTPS link to a FACEIT CS2 lobby'); return; }
   command({type:'START',request:{url,tabId:inputFromTab?activeTabId:undefined,followTab:inputFromTab,force:$('#force').checked}});
 });
 $('#cancel').addEventListener('click',()=>command({type:'CANCEL'}));
@@ -226,32 +279,101 @@ $('#copy').addEventListener('click',async()=>{
   if(!actionable()) return;
   const text=currentCopy();
   try {
-    await navigator.clipboard.writeText(text); $('#notice').textContent=`Скопировано: ${text}`;
-    const button=$('#copy'), label=button.textContent; button.textContent='Скопировано ✓'; copiedFlash=true;
-    setTimeout(()=>{ copiedFlash=false; if(button.textContent==='Скопировано ✓') button.textContent=label; },1600);
+    await navigator.clipboard.writeText(text); $('#notice').textContent='';
+    const button=$('#copy'); button.textContent=t('Copied ✓'); copiedFlash=true;
+    setTimeout(()=>{ copiedFlash=false; if(button.textContent===t('Copied ✓')) render(state); },1600);
   }
-  catch { const box=$('#copy-fallback');box.hidden=false;box.value=text;box.focus();box.select();$('#notice').textContent='Буфер обмена недоступен. Нажмите Ctrl+C для выделенной строки.'; }
+  catch { const box=$('#copy-fallback');box.hidden=false;box.value=text;box.focus();box.select();$('#notice').textContent=t('Press Ctrl+C to copy the selected text.'); }
 });
 
 $('#streamer').addEventListener('change',event=>{ const row=state.results.find(r=>r.faceitId===event.target.value); setStreamer(row||null); });
-$('#settings-toggle').addEventListener('click',async()=>{ const panel=$('#settings'); panel.hidden=!panel.hidden; $('#settings-toggle').setAttribute('aria-expanded',String(!panel.hidden)); if(!panel.hidden) await refreshTwitch(); });
-for (const [id,key] of [['#team-prefix','teamPrefix'],['#enemy-prefix','enemyPrefix']]) $(id).addEventListener('input',event=>{ format={...format,[key]:event.target.value.slice(0,20)}; saveFormat(); renderTools(currentCopy()); });
-async function refreshTwitch() {
-  const status = await command({type:'TWITCH_STATUS'}); if (!status) return;
-  $('#client-id').value = status.clientId; $('#redirect-uri').value = status.redirectUri || 'Браузер не поддерживает identity API';
-  $('#twitch-state').textContent = status.connected ? `Подключено${status.login ? ' как '+status.login : ''}. Каналы проверяются автоматически.` : 'Не подключено: каналы не проверяются, фолловеры не показываются.';
-  $('#twitch-state').classList.toggle('ok', status.connected);
-  $('#twitch-connect').hidden = status.connected; $('#twitch-disconnect').hidden = !status.connected;
+let twitchStatus;
+let settingsRequest = 0;
+function showSettings(open) {
+  $('#settings').hidden = !open;
+  $('#match-screen').hidden = open;
+  (open ? $('#settings-back') : $('#settings-toggle')).focus({preventScroll:true});
+  if (open) refreshTwitch();
 }
-$('#twitch-connect').addEventListener('click',async()=>{ $('#twitch-connect').disabled=true; $('#twitch-state').textContent='Откроется окно входа Twitch…'; await command({type:'TWITCH_CONNECT',clientId:$('#client-id').value}); $('#twitch-connect').disabled=false; await refreshTwitch(); });
-$('#twitch-disconnect').addEventListener('click',async()=>{ await command({type:'TWITCH_DISCONNECT'}); await refreshTwitch(); });
-$('#copy-redirect').addEventListener('click',async()=>{ try { await navigator.clipboard.writeText($('#redirect-uri').value); $('#copy-redirect').textContent='✓'; setTimeout(()=>$('#copy-redirect').textContent='Копировать',1200);} catch { $('#redirect-uri').select(); } });
+$('#settings-toggle').addEventListener('click', () => showSettings(true));
+$('#settings-back').addEventListener('click', () => showSettings(false));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('#settings').hidden && !event.defaultPrevented) {
+    event.preventDefault();
+    showSettings(false);
+  }
+});
+for (const button of document.querySelectorAll('.help')) {
+  button.addEventListener('click', () => {
+    const note = document.getElementById(button.getAttribute('aria-controls'));
+    note.hidden = !note.hidden;
+    button.setAttribute('aria-expanded', String(!note.hidden));
+  });
+}
+function renderExample() {
+  $('#format-example').textContent = [format.teamPrefix, '@teammate', format.enemyPrefix, '@opponent'].filter(Boolean).join(' ');
+}
+for (const [id,key] of [['#team-prefix','teamPrefix'],['#enemy-prefix','enemyPrefix']]) {
+  $(id).addEventListener('input', event => {
+    format = {...format,[key]:event.target.value.slice(0,20)};
+    saveFormat(); renderExample(); render(state);
+  });
+}
+function renderTwitch() {
+  const status = twitchStatus;
+  $('#twitch-state').textContent = !status ? t('Loading…') : status.connected
+    ? (status.login ? t('Connected as {0}',status.login) : t('Connected')) : t('Not connected');
+  $('#twitch-state').classList.toggle('ok', !!status?.connected);
+  $('#twitch-disconnect').hidden = !status?.connected;
+  $('#connection-setup').hidden = !!status?.connected;
+  $('#redirect-uri').value = status?.redirectUri || t('Sign-in unavailable in this browser');
+}
+async function refreshTwitch() {
+  const request = ++settingsRequest;
+  const status = await command({type:'TWITCH_STATUS'}, $('#settings-notice'));
+  if (request !== settingsRequest || !status) return;
+  if (twitchStatus === undefined && !$('#client-id').value) $('#client-id').value = status.clientId || '';
+  twitchStatus = status;
+  renderTwitch();
+}
+$('#twitch-connect').addEventListener('click', async () => {
+  const button = $('#twitch-connect');
+  button.disabled = true;
+  $('#settings-notice').textContent = '';
+  $('#twitch-state').textContent = t('Opening Twitch…');
+  await command({type:'TWITCH_CONNECT',clientId:$('#client-id').value}, $('#settings-notice'));
+  button.disabled = false;
+  await refreshTwitch();
+});
+$('#twitch-disconnect').addEventListener('click', async () => {
+  $('#settings-notice').textContent = '';
+  await command({type:'TWITCH_DISCONNECT'}, $('#settings-notice'));
+  await refreshTwitch();
+});
+$('#copy-redirect').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('#redirect-uri').value);
+    $('#copy-redirect').textContent = '✓';
+    setTimeout(() => $('#copy-redirect').textContent = t('Copy'),1200);
+  } catch { $('#redirect-uri').select(); }
+});
+$('#language').addEventListener('change', async event => {
+  const choice = event.target.value;
+  applyLanguage(choice);
+  $('#settings-notice').textContent = '';
+  renderTwitch(); render(state);
+  await store?.set({uiLanguage:choice});
+});
 
 await loadFormat();
-$('#team-prefix').value = format.teamPrefix ?? 'w/'; $('#enemy-prefix').value = format.enemyPrefix ?? 'vs/';
+const preferences = await store?.get('uiLanguage');
+applyLanguage(preferences?.uiLanguage);
+$('#team-prefix').value = format.teamPrefix ?? 'w/';
+$('#enemy-prefix').value = format.enemyPrefix ?? 'vs/';
+renderExample(); renderTwitch(); render(state);
 const port=ext.runtime.connect({name:'popup'});
 port.onMessage.addListener(message=>{if(message.type==='STATE') render(message.state);});
-port.onDisconnect.addListener(()=>{$('#notice').textContent='Связь с расширением прервана. Закройте и откройте окно снова.';});
+port.onDisconnect.addListener(()=>{$('#notice').textContent=t('Connection lost. Reopen the extension.');});
 await currentTab();
 const answer=await command({type:'GET_STATE'});
 if(answer?.state) {render(answer.state);if(!$('#match-url').value && answer.state.url) $('#match-url').value=answer.state.url;}

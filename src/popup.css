@@ -164,3 +164,5 @@ footer { border-top: 1px solid var(--line); padding: 10px 14px; }
 .more[open] { display: block; }
 .star.on { color: var(--orange); background: var(--raised); border-color: var(--orange); }
 .player.is-streamer { box-shadow: inset 3px 0 var(--orange); }
+.manual-actions { justify-content: flex-end; }
+.manual-actions .danger { order: -1; margin-right: auto; }

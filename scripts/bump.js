@@ -7,4 +7,4 @@ for(const file of ['src/manifest.json','package.json']){
   const p=path.join(root,file),data=JSON.parse(fs.readFileSync(p,'utf8'));
   data.version=version;fs.writeFileSync(p,JSON.stringify(data,null,2)+'\n');
 }
-console.log(`Версия ${version}. Дальше: git commit -am "v${version}" && git tag v${version} && git push --follow-tags`);
+console.log(`Версия ${version}. Дальше: docs/releases/v${version}.md, коммит, пуш, Actions → Release → Run workflow`);

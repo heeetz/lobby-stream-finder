@@ -34,6 +34,6 @@ const firefox=walk(path.join(dist,'firefox'));zip(firefox,path.join(release,`lob
 zip(firefox,path.join(release,`lobby-stream-finder-${version}-firefox-unsigned.xpi`));
 zip(walk(path.join(dist,'chrome')),path.join(release,`lobby-stream-finder-${version}-chrome.zip`));
 const sources=['src','tests','scripts'].flatMap(name=>walk(path.join(root,name),name+'/'));
-for(const name of ['package.json','README.md','TEST_REPORT.md','LICENSE'])if(fs.existsSync(path.join(root,name)))sources.push({name,data:fs.readFileSync(path.join(root,name))});
+for(const name of ['package.json','README.md','LICENSE'])if(fs.existsSync(path.join(root,name)))sources.push({name,data:fs.readFileSync(path.join(root,name))});
 zip(sources,path.join(release,`lobby-stream-finder-${version}-source.zip`));
 console.log(JSON.stringify({dist,artifacts:fs.readdirSync(release).filter(f=>/\.(xpi|zip)$/.test(f)).map(name=>({name,bytes:fs.statSync(path.join(release,name)).size}))},null,2));

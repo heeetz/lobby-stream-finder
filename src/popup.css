@@ -1,17 +1,20 @@
 :root {
   color-scheme: dark;
-  --bg: #191c20;
-  --surface: #22262b;
-  --raised: #2b3037;
-  --line: #3d444d;
-  --text: #edf0f3;
-  --soft: #b5bec8;
-  --muted: #9ba6b2;
-  --accent: #acd2c4;
-  --accent-hover: #c2e0d5;
-  --ink: #172a23;
-  --warn: #e2c28f;
-  --error: #efa9a2;
+  --bg: #141119;
+  --surface: #201b29;
+  --raised: #30283d;
+  --line: #453b53;
+  --text: #f1edf7;
+  --soft: #c8bfd4;
+  --muted: #ada1ba;
+  --accent: #bc96ff;
+  --accent-hover: #d1b4ff;
+  --ink: #21102e;
+  --control: #887797;
+  --orange: #ffa56d;
+  --ok: #77d9ae;
+  --warn: #ffbf6e;
+  --error: #ffa2b1;
   font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -32,11 +35,11 @@ h2, h3 { font-size: 13px; font-weight: 650; }
 .phase, small, .team-count, .muted, .ids, .real-nick, label, .explain { color: var(--soft); }
 .phase, small, .team-count, .ids, .real-nick { font-size: 11px; }
 .progress { position: absolute; bottom: -1px; left: 0; right: 0; height: 2px; }
-.progress i { display: block; height: 100%; background: var(--accent); transition: width .18s ease; }
+.progress i { display: block; height: 100%; background: var(--orange); transition: width .18s ease; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
 button, input, select, textarea { font: inherit; color: var(--text); }
 button, input:not([type=checkbox]), select, textarea {
-  min-height: 33px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 5px 9px;
+  min-height: 33px; border: 1px solid var(--control); border-radius: 6px; background: var(--surface); padding: 5px 9px;
 }
 button { cursor: pointer; font-weight: 550; }
 button:enabled:hover, select:hover { background: var(--raised); }
@@ -74,7 +77,7 @@ summary { cursor: pointer; width: fit-content; padding: 3px 0; }
 .select-copy input { width: 15px; height: 15px; margin: 0; }
 .star, .help { padding: 0; min-width: 28px; min-height: 28px; background: transparent; color: var(--soft); }
 .star { font-size: 17px; border-color: transparent; }
-.star.on, .hint, .review { color: var(--warn); }
+.hint, .badge.review { color: var(--warn); }
 .twitch { display: inline-flex; min-width: 0; max-width: 42%; align-items: center; gap: 4px; color: var(--accent); }
 .twitch .live { font-size: 9px; font-weight: 700; color: var(--error); }
 .followers, .badge { font-size: 11px; }
@@ -82,7 +85,7 @@ summary { cursor: pointer; width: fit-content; padding: 3px 0; }
 .missing { text-decoration: line-through; }
 .issue, .error, .danger, .missing { color: var(--error); }
 .hint, .issue, .evidence, .muted, .ids { overflow-wrap: anywhere; font-size: 12px; margin: 5px 0; }
-.confirmed { color: var(--accent); }
+.confirmed, .connection .ok { color: var(--ok); }
 .meta { margin: 1px 0 0 29px; }
 .meta summary { font-size: 12px; color: var(--soft); }
 .links { display: flex; gap: 12px; margin: 4px 0; }
@@ -106,7 +109,7 @@ footer { border-top: 1px solid var(--line); padding: 10px 14px; }
 .explain { font-size: 12px; margin: 0 0 10px; }
 .grid2 { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-bottom: 8px; }
 .connection { justify-content: space-between; color: var(--soft); }
-.connection .ok { color: var(--accent); }
+
 #connection-setup { margin-top: 6px; }
 #connection-setup[open] summary { margin-bottom: 8px; }
 #connection-setup p { font-size: 12px; color: var(--soft); margin: 6px 0; }
@@ -121,3 +124,5 @@ footer { border-top: 1px solid var(--line); padding: 10px 14px; }
 .meta > .badge { display: inline-block; margin-right: 9px; }
 .more { display: inline; }
 .more[open] { display: block; }
+.star.on { color: var(--orange); background: var(--raised); border-color: var(--orange); }
+.player.is-streamer { box-shadow: inset 3px 0 var(--orange); }

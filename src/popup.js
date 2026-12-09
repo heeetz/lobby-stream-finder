@@ -8,21 +8,33 @@ const $ = selector => document.querySelector(selector);
 let state = { phase:'idle', results:[], teams:[], excluded:[] };
 let activeTabId, inputFromTab = false;
 let shownMatch, lastSignature, copiedFlash = false;
-// Copy format is a local preference: { streamerId, streamerLogin, teamPrefix, enemyPrefix }.
-let format = { streamerId:null, streamerLogin:null, teamPrefix:'w/', enemyPrefix:'vs/' };
-const store = ext.storage?.local;
-async function loadFormat() { try { format = { ...format, ...((await store?.get('copyFormat'))?.copyFormat || {}) }; } catch { /* no storage in tests */ } }
-function saveFormat() { try { store?.set({ copyFormat: format }); } catch { /* ignore */ } }
-function setStreamer(row) {
-  format = { ...format, streamerId: row?.faceitId || null, streamerLogin: row?.twitchLogin || null }; saveFormat();
-  lastSignature = null; render(state);
+const store = ext.storage.local;
+let format = { teamPrefix:'w/', enemyPrefix:'vs/' };
+let selectedStreamer = null;
+async function loadFormat() {
+  const prefs = await store.get(['copyFormat', 'selectedStreamer']);
+  format = { ...format, ...prefs.copyFormat };
+  // Read older installations in place until the user first changes the selection.
+  selectedStreamer = Object.hasOwn(prefs, 'selectedStreamer') ? prefs.selectedStreamer
+    : format.streamerId ? { id:format.streamerId, label:format.streamerLogin && '@'+format.streamerLogin } : null;
 }
-// Remember the streamer across lobbies: same FACEIT ID, or the same Twitch login.
-function matchStreamer() {
-  if (!format.streamerId && !format.streamerLogin) return;
-  if (state.results.some(r => r.faceitId === format.streamerId)) return;
-  const byLogin = format.streamerLogin && state.results.find(r => r.twitchLogin === format.streamerLogin);
-  if (byLogin) { format = { ...format, streamerId: byLogin.faceitId }; saveFormat(); }
+function saveFormat() { return store.set({ copyFormat:format }); }
+let selectionRevision = 0;
+async function setStreamer(row) {
+  const previous = selectedStreamer;
+  const next = row ? { id:row.faceitId, label:row.twitchLogin ? '@'+row.twitchLogin : row.realNick || row.lobbyNick } : null;
+  if (next?.id === previous?.id) return;
+  const revision = ++selectionRevision;
+  selectedStreamer = next;
+  const saved = store.set({ selectedStreamer:next });
+  render(state);
+  try { await saved; }
+  catch {
+    if (revision !== selectionRevision) return;
+    selectedStreamer = previous;
+    render(state);
+    $('#notice').textContent = t('Could not save the streamer. Please try again.');
+  }
 }
 const labels = { pending:'Searching…', confirmed:'Confirmed', review:'Needs review', 'not-found':'No Twitch', error:'Error' };
 let language, t, diagnostic;
@@ -99,7 +111,7 @@ function channelChip(login, row) {
 
 function playerCard(row) {
   const excluded = state.excluded.includes(row.faceitId);
-  const isStreamer = format.streamerId === row.faceitId;
+  const isStreamer = selectedStreamer?.id === row.faceitId;
   const missing = !!row.twitchLogin && state.channels?.[row.twitchLogin]?.exists === false;
   const card = element('article',`player is-${row.status}${excluded && row.status==='confirmed' ? ' is-excluded' : ''}${isStreamer ? ' is-streamer' : ''}`); card.dataset.id = row.faceitId;
   const top = element('div','row');
@@ -119,10 +131,10 @@ function playerCard(row) {
   }
   else top.append(element('span',`badge ${row.status}`,t(labels[row.status] || row.status)));
   const star = element('button',`star${isStreamer ? ' on' : ''}`, isStreamer ? '★' : '☆'); star.type='button';
-  star.title = isStreamer ? t('Clear streamer') : t('Select streamer');
+  star.title = isStreamer ? t('Selected streamer') : t('Select streamer');
   star.setAttribute('aria-label', star.title);
   star.setAttribute('aria-pressed', String(isStreamer));
-  star.addEventListener('click',()=>setStreamer(isStreamer ? null : row));
+  star.addEventListener('click',()=>setStreamer(row));
   top.append(star);
   card.append(top);
 
@@ -188,13 +200,19 @@ function playerCard(row) {
   more.append(details); return card;
 }
 
-function currentCopy() { return copyText(state.results, state.excluded, state.channels || {}, format); }
+function currentCopy() { return copyText(state.results, state.excluded, state.channels || {}, {...format, streamerId:selectedStreamer?.id}); }
 function renderTools(text) {
   const has = state.results.length > 0;
   $('#tools').hidden = !has;
   if (!has) return;
-  const select = $('#streamer'), current = format.streamerId && state.results.some(r => r.faceitId === format.streamerId) ? format.streamerId : '';
+  const select = $('#streamer');
+  const current = selectedStreamer?.id || '';
   const options = [new Option(t('Plain list'),'')];
+  if (current && !state.results.some(row => row.faceitId === current)) {
+    const absent = new Option(t('{0} · outside this lobby', selectedStreamer.label || current), current);
+    absent.disabled = true;
+    options.push(absent);
+  }
   for (const team of state.teams || []) {
     const group = document.createElement('optgroup'); group.label = team.name;
     for (const r of state.results.filter(x => x.team === team.id)) group.append(new Option(`${r.lobbyNick}${r.twitchLogin ? ' · @'+r.twitchLogin : ''}`, r.faceitId));
@@ -215,7 +233,6 @@ function render(next) {
   }]));
   state=next;
   if(shownMatch!==state.matchId) { drafts.clear(); shownMatch=state.matchId; }
-  matchStreamer();
   const text=currentCopy();
   const confirmed=state.results.filter(r=>r.status==='confirmed').length, failed=state.results.filter(r=>r.status==='error').length;
   const copyCount=(text.match(/@/g)||[]).length;
@@ -242,7 +259,7 @@ function render(next) {
   if(state.errors?.length) $('#notice').textContent=state.errors.map(e=>diagnostic(e.message)).join(' · ');
   else if(!copiedFlash) $('#notice').textContent='';
   $('#tools').parentElement.hidden = !state.results.length && !busy && !state.errors?.length;
-  const signature=JSON.stringify([state.results,state.excluded,state.phase==='stale',state.channels,format.streamerId]);
+  const signature=JSON.stringify([state.results,state.excluded,state.phase==='stale',state.channels,selectedStreamer?.id]);
   if(signature===lastSignature) return; lastSignature=signature;
   const fragment=document.createDocumentFragment();
   for(const team of state.teams || []) {
@@ -371,6 +388,11 @@ applyLanguage(preferences?.uiLanguage);
 $('#team-prefix').value = format.teamPrefix ?? 'w/';
 $('#enemy-prefix').value = format.enemyPrefix ?? 'vs/';
 renderExample(); renderTwitch(); render(state);
+ext.storage.onChanged?.addListener((changes, area) => {
+  if (area !== 'local' || !changes.selectedStreamer) return;
+  selectedStreamer = changes.selectedStreamer.newValue ?? null;
+  render(state);
+});
 const port=ext.runtime.connect({name:'popup'});
 port.onMessage.addListener(message=>{if(message.type==='STATE') render(message.state);});
 port.onDisconnect.addListener(()=>{$('#notice').textContent=t('Connection lost. Reopen the extension.');});

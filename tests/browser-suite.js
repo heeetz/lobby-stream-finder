@@ -91,6 +91,47 @@ await test('Settings replace the match screen; help, drafts, language and select
   q('#settings-toggle').click(); d.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
   assert(q('#settings').hidden,'Escape did not return to the match');
 });
+await test('One persistent streamer across refresh, absent lobbies and manual replacement', async()=>{
+  const d=w.document, select=d.querySelector('#streamer');
+  const star=(doc,id)=>doc.querySelector('[data-id="'+id+'"] .star');
+  const marked=doc=>[...doc.querySelectorAll('.star[aria-pressed="true"]')];
+  // Both fixture players share a Twitch handle. The choice belongs to one FACEIT ID.
+  star(d,idA).click(); star(d,idB).click(); star(d,idB).click(); await tick();
+  assert(select.value===idB && marked(d).length===1 && marked(d)[0]===star(d,idB),'Last star must replace the first');
+  assert((await storage.get('selectedStreamer')).selectedStreamer.id===idB,'Selection not persisted');
+  const other=structuredClone(engine.state);
+  other.matchId='1-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  other.results=other.results.filter(row=>row.faceitId!==idB);
+  portListener({type:'STATE',state:other});
+  assert(!marked(d).length && select.value===idB && select.selectedOptions[0].disabled,'Absent streamer replaced or forgotten');
+  assert(!d.querySelector('#copy-preview').textContent.includes('against'),'Applied team format with no streamer');
+  const previousListener=portListener;
+  const fresh=document.createElement('iframe'); document.body.append(fresh);
+  try {
+    const ready=new Promise(resolve=>fresh.onload=resolve);
+    fresh.srcdoc=window.__popupHtml; await ready;
+    const app=fresh.contentWindow; app.browser=mock;
+    const doc=app.document, script=doc.createElement('script');
+    script.type='module'; script.textContent=window.__popupBundle; doc.body.append(script);
+    for(let i=0;i<80 && !star(doc,idB);i++) await tick();
+    assert(marked(doc).length===1 && marked(doc)[0]===star(doc,idB),'Fresh popup did not restore streamer');
+    const returned=structuredClone(engine.state); returned.matchId=other.matchId;
+    const row=returned.results.find(r=>r.faceitId===idB);
+    row.lobbyNick='NewLobbyAlias'; row.twitchLogin=null;
+    portListener({type:'STATE',state:returned});
+    assert(marked(doc)[0]===star(doc,idB),'Alias change lost identity');
+    const pick=doc.querySelector('#streamer');
+    pick.value=idA;pick.dispatchEvent(new app.Event('change'));await tick();
+    assert(marked(doc).length===1 && marked(doc)[0]===star(doc,idA),'Dropdown and stars disagree');
+    assert(!star(doc,idB).classList.contains('on'),'Previous streamer still highlighted');
+    pick.value='';pick.dispatchEvent(new app.Event('change'));await tick();
+    assert(!marked(doc).length && (await storage.get('selectedStreamer')).selectedStreamer===null,'Explicit clear failed');
+  } finally {
+    fresh.remove(); portListener=previousListener;
+    portListener({type:'STATE',state:structuredClone(engine.state)});
+    select.value='';select.dispatchEvent(new w.Event('change'));await tick();
+  }
+});
 await test('Popup: untrusted nickname is text, no injected elements',async()=>{
   const next=structuredClone(engine.state);next.results[0].lobbyNick='<img src=x onerror=alert(1)>';
   portListener({type:'STATE',state:next});await tick();assert(!w.document.querySelector('.player-nick img'),'HTML injection');

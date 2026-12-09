@@ -1,0 +1,17 @@
+{
+  "name": "lobby-stream-finder",
+  "version": "1.2.1",
+  "private": true,
+  "type": "module",
+  "description": "Lobby Stream Finder: public Twitch links for FACEIT match participants (Firefox + Chrome)",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "build": "node scripts/build.js",
+    "check": "node scripts/check.js",
+    "test:browser": "node scripts/test-browser.js",
+    "bump": "node scripts/bump.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

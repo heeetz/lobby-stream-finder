@@ -1,0 +1,61 @@
+{
+  "manifest_version": 3,
+  "name": "Lobby Stream Finder",
+  "version": "1.2.1",
+  "description": "Находит публичные Twitch-каналы участников матча FACEIT по их профилям FACEIT и Steam. Неофициальное расширение.",
+  "permissions": [
+    "storage",
+    "scripting",
+    "identity"
+  ],
+  "host_permissions": [
+    "https://www.faceit.com/*",
+    "https://steamcommunity.com/*",
+    "https://api.twitch.tv/*",
+    "https://id.twitch.tv/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Lobby Stream Finder",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.faceit.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "lobby-stream-finder@heeetz",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      },
+      "update_url": "https://github.com/heeetz/lobby-stream-finder/releases/latest/download/updates.json"
+    }
+  }
+}

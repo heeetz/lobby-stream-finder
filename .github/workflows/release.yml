@@ -1,0 +1,70 @@
+name: Release
+# Push a tag like v1.2.2 (version must match src/manifest.json) to build, sign and publish.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      ADDON_ID: lobby-stream-finder@heeetz
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check tag matches manifest version
+        id: ver
+        run: |
+          VERSION=$(node -p "require('./src/manifest.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match manifest version $VERSION (run: npm run bump -- X.Y.Z)"; exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - run: npm test
+      - run: npm run check
+      - run: npm run build
+
+      - name: Sign Firefox build on AMO (unlisted)
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "::error::Secrets AMO_JWT_ISSUER / AMO_JWT_SECRET are not set (see README → Автообновление)"; exit 1
+          fi
+          npx --yes web-ext@10 sign \
+            --source-dir dist/firefox \
+            --artifacts-dir signed \
+            --channel unlisted \
+            --api-key "$AMO_JWT_ISSUER" \
+            --api-secret "$AMO_JWT_SECRET" \
+            --approval-timeout 1800000
+          XPI=$(ls signed/*.xpi | head -n1)
+          mv "$XPI" "release/lobby-stream-finder-${{ steps.ver.outputs.version }}-firefox.xpi"
+
+      - name: Write Firefox updates.json
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v$V/lobby-stream-finder-$V-firefox.xpi"
+          node -e '
+            const [id,v,url]=process.argv.slice(1);
+            const out={addons:{[id]:{updates:[{version:v,update_link:url}]}}};
+            require("fs").writeFileSync("release/updates.json",JSON.stringify(out,null,2));
+          ' "$ADDON_ID" "$V" "$URL"
+          cat release/updates.json
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          gh release create "v$V" --title "v$V" --generate-notes \
+            "release/lobby-stream-finder-$V-firefox.xpi" \
+            "release/lobby-stream-finder-$V-chrome.zip" \
+            "release/lobby-stream-finder-$V-source.zip" \
+            release/updates.json

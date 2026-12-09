@@ -225,8 +225,8 @@ function playerCard(row) {
     event.preventDefault(); save.disabled=true;
     await command({type:'SAVE_MANUAL',id:row.faceitId,login:loginInput.value,source:sourceInput.value,sourceUrl:urlInput.value}); save.disabled=false;
   });
+  actions.prepend(element('p','ids',`FACEIT ID: ${row.faceitId}${row.steamId ? ' · SteamID: '+row.steamId : ''}`));
   form.append(actions); details.append(form);
-  details.append(element('p','ids',`FACEIT ID: ${row.faceitId}${row.steamId ? ' · SteamID: '+row.steamId : ''}`));
   more.append(details); return card;
 }
 

@@ -12,6 +12,12 @@ const getAuth = async () => (await ext.storage.local.get('twitchAuth')).twitchAu
 const twitchApi = new TwitchApi({ getAuth, onUnauthorized: async () => {
   const auth = await getAuth(); if (auth) await ext.storage.local.set({ twitchAuth: { clientId: auth.clientId } });
 } });
+// Keep the Client ID even if sign-in fails or is cancelled; a different ID drops the old token.
+async function saveClientId(clientId) {
+  const auth = await getAuth();
+  if (auth?.clientId === clientId) return;
+  await ext.storage.local.set({ twitchAuth: { clientId } });
+}
 let persistence = Promise.resolve();
 const engine = new SearchController({ cache, twitch: (logins, signal) => twitchApi.lookup(logins, signal), bindFaceit: request => transport.bindFaceit(request),
   steam: (id,signal) => transport.steam(id,signal), emit: state => {
@@ -50,6 +56,7 @@ async function handle(message) {
     else if (message.type === 'TWITCH_CONNECT') {
       const clientId = String(message.clientId || '').trim();
       if (!/^[a-z0-9]{20,40}$/i.test(clientId)) throw new SourceError('INPUT', 'Вставьте Client ID приложения Twitch (латиница и цифры)');
+      await saveClientId(clientId);
       if (!ext.identity?.launchWebAuthFlow) throw new SourceError('INPUT', 'Браузер не поддерживает вход через окно авторизации');
       const state = crypto.randomUUID();
       const redirect = await ext.identity.launchWebAuthFlow({ url: authorizeUrl(clientId, ext.identity.getRedirectURL(), state), interactive: true });
@@ -60,6 +67,10 @@ async function handle(message) {
       if (info.client_id !== clientId) throw new SourceError('TWITCH_AUTH', 'Токен выдан другому приложению');
       await ext.storage.local.set({ twitchAuth: { clientId, token, login: info.login || '' } });
       twitchApi.memo.clear(); engine.enrich().catch(() => {});
+    }
+    else if (message.type === 'TWITCH_SET_CLIENT') {
+      const clientId = String(message.clientId || '').trim();
+      if (/^[a-z0-9]{20,40}$/i.test(clientId)) await saveClientId(clientId);
     }
     else if (message.type === 'TWITCH_DISCONNECT') {
       const auth = await getAuth(); await ext.storage.local.set({ twitchAuth: { clientId: auth?.clientId || '' } });

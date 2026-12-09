@@ -393,6 +393,7 @@ async function refreshTwitch() {
   twitchStatus = status;
   renderTwitch();
 }
+$('#client-id').addEventListener('change', () => { command({type:'TWITCH_SET_CLIENT',clientId:$('#client-id').value}, $('#settings-notice')); });
 $('#twitch-connect').addEventListener('click', async () => {
   const button = $('#twitch-connect');
   button.disabled = true;

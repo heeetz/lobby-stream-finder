@@ -4,12 +4,14 @@ import { matchIdFromUrl } from './core/match.js';
 import { twitchUrl, safeSourceUrl, copyText, safeAvatar } from './core/twitch.js';
 
 import { preferredLanguage, translator } from './ui/i18n.js';
+import { checkForUpdate, needsUpdateCheck } from './ui/update.js';
 
 const $ = selector => document.querySelector(selector);
 let state = { phase:'idle', results:[], teams:[], excluded:[] };
 let activeTabId, inputFromTab = false;
 let shownMatch, lastSignature, copiedFlash = false;
 const store = ext.storage.local;
+let availableUpdate = null;
 let format = { teamPrefix:'w/', enemyPrefix:'vs/' };
 let selectedStreamer = null;
 async function loadFormat() {
@@ -416,7 +418,7 @@ $('#language').addEventListener('change', async event => {
   const choice = event.target.value;
   applyLanguage(choice);
   $('#settings-notice').textContent = '';
-  renderTwitch(); render(state);
+  renderTwitch(); render(state); renderUpdate();
   await store?.set({uiLanguage:choice});
 });
 
@@ -434,6 +436,13 @@ ext.storage.onChanged?.addListener((changes, area) => {
 const port=ext.runtime.connect({name:'popup'});
 port.onMessage.addListener(message=>{if(message.type==='STATE') render(message.state);});
 port.onDisconnect.addListener(()=>{$('#notice').textContent=t('Connection lost. Reopen the extension.');});
+function renderUpdate() {
+  const banner = $('#update'); banner.hidden = !availableUpdate; if (!availableUpdate) return;
+  banner.href = availableUpdate.url; banner.textContent = '';
+  banner.append(element('span','update-dot'), element('span','update-text',t('Version {0} is available', availableUpdate.version)), element('span','update-action',t('Download')));
+}
+const manifest = ext.runtime.getManifest?.();
+if (needsUpdateCheck(manifest)) checkForUpdate({ current: manifest.version, storage: store }).then(update => { availableUpdate = update; renderUpdate(); });
 await currentTab();
 const answer=await command({type:'GET_STATE'});
 if(answer?.state) {render(answer.state);if(!$('#match-url').value && answer.state.url) $('#match-url').value=answer.state.url;}

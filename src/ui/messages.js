@@ -72,6 +72,8 @@ export const messages = {
   "Open channel": { ru: "Открыть канал", uk: "Відкрити канал" },
   "Followers: {0}": { ru: "Фолловеры: {0}", uk: "Фоловери: {0}" },
   "Viewers: {0}": { ru: "Зрители: {0}", uk: "Глядачі: {0}" },
+  "Version {0} is available": { ru: "Доступна версия {0}", uk: "Доступна версія {0}" },
+  "Download": { ru: "Скачать", uk: "Завантажити" },
   "No channel": { ru: "нет канала", uk: "немає каналу" },
   "Live": { ru: "В эфире", uk: "Наживо" },
   "Channel unavailable on Twitch. Excluded from copy.": { ru: "Канал недоступен на Twitch. Исключён из копирования.", uk: "Канал недоступний на Twitch. Виключено з копіювання." },

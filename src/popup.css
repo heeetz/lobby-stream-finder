@@ -166,3 +166,9 @@ footer { border-top: 1px solid var(--line); padding: 10px 14px; }
 .player.is-streamer { box-shadow: inset 3px 0 var(--orange); }
 .manual-actions { justify-content: flex-end; }
 .manual-actions .ids { margin: 0 auto 0 0; min-width: 0; }
+.update-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border-radius: 8px;
+  background: rgba(255,165,109,.1); border: 1px solid rgba(255,165,109,.4); color: var(--text); font-size: 12.5px; }
+.update-banner:hover { text-decoration: none; background: rgba(255,165,109,.16); }
+.update-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--orange); flex: none; }
+.update-text { flex: 1; min-width: 0; }
+.update-action { flex: none; padding: 3px 10px; border-radius: 6px; background: var(--orange); color: var(--ink); font-weight: 600; }
